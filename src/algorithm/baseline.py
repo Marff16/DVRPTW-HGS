@@ -1,0 +1,11 @@
+
+class Baseline:
+    def get_action(self, obs, time_step):
+        # in this case obs = problem
+
+        vehicles = obs.vehicles
+        requests = obs.requests
+
+        vehicle_actions = {vehicle_id: None for vehicle_id in vehicles}
+
+        return vehicle_actions
