@@ -15,11 +15,14 @@ def parse_arguments():
     parser = argparse.ArgumentParser(description="Run Baseline")
     parser.add_argument("--problem_name", type=str, required=True, help="Number of vehicles to simulate")
     parser.add_argument("--seed", type=int, required=False, help="seed for replicability")
+    parser.add_argument("--render", type=bool, required=False, help="whether or not we want to render the results")
 
     args = parser.parse_args()
 
     config = {
-        "problem_name": args.problem_name
+        "problem_name": args.problem_name,
+        "seed": args.seed,
+        "render": args.render
     }
     return config
 
@@ -28,6 +31,7 @@ def main():
 
     complete_problem = parse_vrptw_txt(config["problem_name"])
     seed = config.get("seed", 42)
+    render = config.get("render", False)
 
     # create the StochasticRequestRevealer using the args
     req_revealer = StochasticRequestRevealer(requests_dict=copy.deepcopy(complete_problem.requests), seed=seed)
@@ -40,7 +44,7 @@ def main():
     current_problem.requests = req_revealer.get_new_requests()
 
     # Initialise the environment
-    env = DVRPTW_Env(current_problem, Baseline())
+    env = DVRPTW_Env(problem=current_problem, policy=Baseline(), render=render)
 
     # Start the simulation
     done_or_missed_requests = []
@@ -56,7 +60,6 @@ def main():
 
         # Get actions and step
         current_problem, infos = env.step(current_problem)
-
 
         # Increment the current_time
         current_time += 1

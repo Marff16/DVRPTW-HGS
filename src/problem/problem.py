@@ -1,12 +1,14 @@
 from dataclasses import dataclass
 from typing import Dict
 import numpy as np
+
 from src.problem.vehicle import Vehicle
 from src.problem.request import Request
 
 @dataclass
 class Problem:
     name: str
+    depot: Request
     vehicles: Dict[int, Vehicle]  # vehicle_id -> Vehicle
     requests: Dict[int, Request]  # request_id -> Request
     distance_matrix: np.ndarray   # 2D array: distance between nodes
@@ -20,3 +22,6 @@ class Problem:
 
     def add_request(self, request: Request):
         self.requests[request.id] = request
+
+
+

@@ -109,6 +109,7 @@ def parse_vrptw_txt(instance_name: str) -> Problem:
 
     return Problem(
         name=name,
+        depot=depot_request,
         requests=sorted_requests_dict,
         vehicles=vehicle_dict,
         distance_matrix=distance_matrix,
