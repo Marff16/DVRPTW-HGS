@@ -47,6 +47,8 @@ def parse_vrptw_txt(instance_name: str) -> Problem:
     with open(root_dir, 'r') as file:
         lines = file.readlines()
 
+
+
     # Extract problem name (assumes it's in the filename or first line)
     name = lines[0].strip()
 
@@ -72,6 +74,10 @@ def parse_vrptw_txt(instance_name: str) -> Problem:
         ready_time = int(parts[4])
         due_date = int(parts[5])
         service_time = int(parts[6])
+        try:
+            available_time = int(parts[7])
+        except:
+            available_time = None
         cus = Customer(cust_id, x, y)
         req = Request(
             id = i,
@@ -79,7 +85,8 @@ def parse_vrptw_txt(instance_name: str) -> Problem:
             demand=demand,
             time_window_start=ready_time,
             time_window_end=due_date,
-            service_time=service_time
+            service_time=service_time,
+            available_time=available_time
         )
         requests_dict[i] = req
 

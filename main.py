@@ -1,5 +1,6 @@
 import os
 import copy
+import time
 
 import argparse
 from src.dvrptw_env import DVRPTW_Env
@@ -32,10 +33,11 @@ def main():
     req_revealer = StochasticRequestRevealer(requests_dict=copy.deepcopy(complete_problem.requests), seed=seed)
 
     # Get the current problem - that will overwrite the old problem which is not problem - else use deepcopy
+    # Just using that to change the name
     current_problem = complete_problem
     del complete_problem
 
-    current_problem.requests = req_revealer.reveal_initial_requests(amount=20)
+    current_problem.requests = req_revealer.get_new_requests()
 
     # Initialise the environment
     env = DVRPTW_Env(current_problem, Baseline())
@@ -44,19 +46,26 @@ def main():
     done_or_missed_requests = []
     current_time = 0
 
+    start = time.perf_counter()
+
     while len(done_or_missed_requests) < len(current_problem.requests) and current_time < current_problem.max_time:
         if current_time != 0:
             # check whether there are any new requests
-            current_problem.requests.update(req_revealer.get_new_requests())
+            new_requests = req_revealer.get_new_requests()
+            current_problem.requests.update(new_requests)
 
         # Get actions and step
         current_problem, infos = env.step(current_problem)
 
 
+        # Increment the current_time
         current_time += 1
+        req_revealer.current_time_step = current_time
+        env.current_time = current_time
 
 
-
+    end = time.perf_counter()
+    print(f"Elapsed time: {end - start:.4f} seconds")
     print("done")
 
 if __name__ == "__main__":

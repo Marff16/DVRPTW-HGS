@@ -21,6 +21,7 @@ class Request:
     time_window_start: float
     time_window_end: float
     service_time: float
+    available_time: float
     is_active: bool = False
     is_done: bool = False
 
