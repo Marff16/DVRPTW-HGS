@@ -2,12 +2,23 @@ import numpy as np
 import math
 import matplotlib.pyplot as plt
 
+from src.algorithm.baseline import Baseline
+from src.algorithm.PyVRP import PyVRP
+from src.algorithm.MACS_VRPTW import MACSVRPTW
+
 from src.problem.problem import Problem
 
+
 class DVRPTW_Env:
-    def __init__(self, problem:Problem, policy, render=False):
+    def __init__(self, problem:Problem, policy_version, seed=42, render=False):
         self.problem = problem
-        self.policy = policy
+        if policy_version == 0:
+            self.policy = Baseline(self.problem, seed)
+        elif policy_version == 1:
+            self.policy = PyVRP(self.problem, seed)
+        else:
+            self.policy = MACSVRPTW(self.problem, seed)
+        self.seed = seed
 
         self.current_time = 0
         self.current_vehicles = problem.vehicles
@@ -23,12 +34,14 @@ class DVRPTW_Env:
     def reset(self):
         self.current_time = 0
 
-    def step(self, obs):
-        # update vehicles position, request status, ...
+    def step(self, obs, new_requests):
+        self.problem = obs
         infos = {}
 
         # Get the action and the changes
-        action = self.policy.get_action(obs, self.current_time)
+        action = self.policy.get_action(obs, new_requests, self.current_time)
+
+        # update vehicles position, request status, ...
         self.update_observation(action)
 
         if self.render_on:

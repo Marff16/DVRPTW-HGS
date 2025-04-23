@@ -9,35 +9,51 @@ from src.problem.parser import parse_vrptw_txt
 from src.problem.problem import Problem
 
 from src.algorithm.baseline import Baseline
+from src.algorithm.PyVRP import PyVRP
 
 
 def parse_arguments():
     parser = argparse.ArgumentParser(description="Run Baseline")
     parser.add_argument("--problem_name", type=str, required=True, help="Number of vehicles to simulate")
+    parser.add_argument("--policy", type=int, required=False, help="Which policy will be used")
     parser.add_argument("--seed", type=int, required=False, help="seed for replicability")
     parser.add_argument("--render", type=bool, required=False, help="whether or not we want to render the results")
     parser.add_argument("--dlevel", type=float, required=False, help="determines the dynamicity level")
+
 
     args = parser.parse_args()
 
     config = {
         "problem_name": args.problem_name,
-        "seed": args.seed,
-        "render": args.render,
-        "dlevel": args.dlevel
+        "policy": args.policy if args.policy is not None and args.policy in [0, 1, 2] else 0,
+        "seed": args.seed if args.seed is not None else 42,
+        "render": args.render if args.render is not None else False,
+        "dlevel": args.dlevel if args.dlevel is not None else 0.0,
     }
     return config
 
 def main():
+    print("""
+    Options are: 
+    --problem_name: See instances folder
+    --policy = (0 - baseline, 1 - PyVRP, 2 - MACS-VRPTW) 
+    --seed = int
+    --render = bool 
+    --dlevel = float in [0,1]
+    """)
     config = parse_arguments()
 
     complete_problem = parse_vrptw_txt(config["problem_name"])
-    seed = config.get("seed", 42)
-    render = config.get("render", False)
-    dlevel = config.get("dlevel", False)
+    policy = config["policy"]
+    seed = config["seed"]
+    render = config["render"]
+    dlevel = config["dlevel"]
 
     # create the StochasticRequestRevealer using the args
     req_revealer = StochasticRequestRevealer(requests_dict=copy.deepcopy(complete_problem.requests), dynamicity_level=dlevel, seed=seed)
+
+    # Use this for the looping argument
+    amount_requests_total = len(complete_problem.requests)
 
     # Get the current problem - that will overwrite the old problem which is no problem - else use deepcopy
     # Just using that to change the name
@@ -47,7 +63,7 @@ def main():
     current_problem.requests = req_revealer.get_new_requests()
 
     # Initialise the environment
-    env = DVRPTW_Env(problem=current_problem, policy=Baseline(), render=render)
+    env = DVRPTW_Env(problem=current_problem, policy_version=policy, render=render)
 
     # Start the simulation
     done_or_missed_requests = []
@@ -55,14 +71,16 @@ def main():
 
     start = time.perf_counter()
 
-    while len(done_or_missed_requests) < len(current_problem.requests) and current_time < current_problem.max_time:
-        if current_time != 0:
+    while len(done_or_missed_requests) < amount_requests_total and current_time < current_problem.max_time :
+        if current_time == 0:
+            new_requests = current_problem.requests
+        else:
             # check whether there are any new requests
             new_requests = req_revealer.get_new_requests()
             current_problem.requests.update(new_requests)
 
         # Get actions and step
-        current_problem, infos = env.step(current_problem)
+        current_problem, infos = env.step(current_problem, new_requests)
 
         # Increment the current_time
         current_time += 1

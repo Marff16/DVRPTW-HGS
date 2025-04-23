@@ -10,7 +10,7 @@ class StochasticRequestRevealer:
     Requests are revealed when the current time step reaches their available_time.
     """
 
-    def __init__(self, requests_dict, dynamicity_level=0, seed=None):
+    def __init__(self, requests_dict, dynamicity_level=0.0, seed=None):
         """
         @brief Constructor for StochasticRequestRevealer.
 
