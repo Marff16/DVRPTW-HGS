@@ -16,13 +16,15 @@ def parse_arguments():
     parser.add_argument("--problem_name", type=str, required=True, help="Number of vehicles to simulate")
     parser.add_argument("--seed", type=int, required=False, help="seed for replicability")
     parser.add_argument("--render", type=bool, required=False, help="whether or not we want to render the results")
+    parser.add_argument("--dlevel", type=float, required=False, help="determines the dynamicity level")
 
     args = parser.parse_args()
 
     config = {
         "problem_name": args.problem_name,
         "seed": args.seed,
-        "render": args.render
+        "render": args.render,
+        "dlevel": args.dlevel
     }
     return config
 
@@ -32,11 +34,12 @@ def main():
     complete_problem = parse_vrptw_txt(config["problem_name"])
     seed = config.get("seed", 42)
     render = config.get("render", False)
+    dlevel = config.get("dlevel", False)
 
     # create the StochasticRequestRevealer using the args
-    req_revealer = StochasticRequestRevealer(requests_dict=copy.deepcopy(complete_problem.requests), seed=seed)
+    req_revealer = StochasticRequestRevealer(requests_dict=copy.deepcopy(complete_problem.requests), dynamicity_level=dlevel, seed=seed)
 
-    # Get the current problem - that will overwrite the old problem which is not problem - else use deepcopy
+    # Get the current problem - that will overwrite the old problem which is no problem - else use deepcopy
     # Just using that to change the name
     current_problem = complete_problem
     del complete_problem

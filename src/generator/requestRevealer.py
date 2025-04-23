@@ -10,7 +10,7 @@ class StochasticRequestRevealer:
     Requests are revealed when the current time step reaches their available_time.
     """
 
-    def __init__(self, requests_dict, seed=None):
+    def __init__(self, requests_dict, dynamicity_level=0, seed=None):
         """
         @brief Constructor for StochasticRequestRevealer.
 
@@ -28,9 +28,8 @@ class StochasticRequestRevealer:
 
         #Check whether the problem is dynamic already
         if requests_dict[1].available_time == None:
-            # This could be a certain portion of all requests  e.g a of all requests
-            a = 0.7
-            self.amount_initial_release = round(a * len(requests_dict))
+            # The amount of initial requests is determined by the dynamicity level
+            self.amount_initial_release = len(requests_dict) - round(dynamicity_level * len(requests_dict))
 
             all_ids = list(requests_dict.keys())
             initial_ids = set(self.random.sample(all_ids, min(self.amount_initial_release, len(all_ids))))
