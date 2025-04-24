@@ -20,8 +20,9 @@ class PyVRP():
 
     def __init__(self, obs, seed=None):
         self.problem = obs
-        self.export_to_vrptw(obs, filepath=r"C:\Users\marvi\PycharmProjects\Bachelorarbeit\cache\name.vrp")
-        self.INSTANCE = read("cache/name.vrp", round_func="dimacs")
+        filename = f"cache/{self.problem.name}.vrp"
+        self.export_to_vrptw(obs, filepath=rf"{os.path.join(os.getcwd(), filename)}")
+        self.INSTANCE = read(filename, round_func="dimacs")
         self.model = Model.from_data(self.INSTANCE)
         self.seed = seed
         self.routes = {vehicle: [None] for vehicle in self.problem.vehicles}

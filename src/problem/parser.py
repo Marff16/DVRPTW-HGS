@@ -39,7 +39,9 @@ def calculate_distances(requests_dict):
 
 
 def parse_vrptw_txt(instance_name: str) -> Problem:
-    root_dir = 'C:/Users/marvi/PycharmProjects/Bachelorarbeit/instances'
+    current_path = os.getcwd()
+    root_dir = os.path.join(current_path, "instances")
+
     root_dir = find_file(root_dir, instance_name)
     if root_dir is None:
         assert ("Couldn't find any file")
