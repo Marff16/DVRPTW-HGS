@@ -78,17 +78,20 @@ class DVRPTW_Env:
         # Plot depot
         depot_x = self.problem.depot.customer.x
         depot_y = self.problem.depot.customer.y
-        plt.scatter([depot_x], [depot_y], color='red', marker='D', s=100, label='Depot')
+        plt.scatter(depot_x, depot_y, color='red', marker='D', s=100, label='Depot')
         # plt.text(depot_x + 0.5, depot_y + 0.5, "Depot", fontsize=10, color='red')
 
         plt.title(f"Location of Customer Requests and Depot at t = {self.current_time}", fontsize=15)
         plt.xlabel("X Coordinate", fontsize=15)
-        plt.xticks(fontsize=12)
+        tick_limit = math.ceil(self.problem.max_x/100)*100
+        plt.xlim(0, tick_limit)
+        plt.xticks(ticks=np.arange(0, tick_limit+1, step=100), fontsize=12)
         plt.ylabel("Y Coordinate", fontsize=15)
-        plt.yticks(fontsize=12)
+        plt.ylim(0, tick_limit)
+        plt.yticks(ticks=np.arange(0, tick_limit+1, step=100), fontsize=12)
         plt.grid(True)
         plt.axis('equal')
-        plt.legend(fontsize=12)
+        plt.legend(fontsize=12, bbox_to_anchor=(1.07, 1.1), loc='upper right')
         plt.show()
         pass
 

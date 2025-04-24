@@ -97,6 +97,11 @@ def parse_vrptw_txt(instance_name: str) -> Problem:
     depot_request = requests_dict[0]
     max_time = depot_request.time_window_end
     depot = depot_request.customer
+
+    # Caluclate max x and y values -> used for plotting
+    max_x = max(req.customer.x for req in requests_dict.values())
+    max_y = max(req.customer.y for req in requests_dict.values())
+
     del requests_dict[0]
 
     vehicle_dict = {}
@@ -107,6 +112,8 @@ def parse_vrptw_txt(instance_name: str) -> Problem:
         sorted(requests_dict.items(), key=lambda item: item[1].time_window_start)
     )
 
+
+
     return Problem(
         name=name,
         depot=depot_request,
@@ -114,4 +121,6 @@ def parse_vrptw_txt(instance_name: str) -> Problem:
         vehicles=vehicle_dict,
         distance_matrix=distance_matrix,
         max_time=max_time,
+        max_x=max_x,
+        max_y=max_y
     )
