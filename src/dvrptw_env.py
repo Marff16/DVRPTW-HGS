@@ -93,6 +93,7 @@ class DVRPTW_Env:
         plt.axis('equal')
         plt.legend(fontsize=12, bbox_to_anchor=(1.07, 1.1), loc='upper right')
         plt.show()
+        plt.close()
         pass
 
     def update_observation(self, obs):
