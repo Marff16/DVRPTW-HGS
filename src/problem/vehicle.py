@@ -5,6 +5,7 @@ class Status(Enum):
     IDLE = "idle"
     DRIVING = "driving"
     SERVICE = "service"
+    WAITING = "waiting"
     # ---------------- #
     LOADING = "loading"
     UNLOADING = "unloading"

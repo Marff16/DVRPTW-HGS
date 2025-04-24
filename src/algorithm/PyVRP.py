@@ -14,7 +14,7 @@ from pyvrp.plotting import (
 from pyvrp.stop import MaxIterations, MaxRuntime
 
 from src.problem.problem import Problem
-
+from src.problem.vehicle import Status
 
 class PyVRP():
 
@@ -24,11 +24,35 @@ class PyVRP():
         self.INSTANCE = read("cache/name.vrp", round_func="dimacs")
         self.model = Model.from_data(self.INSTANCE)
         self.seed = seed
+        self.routes = {vehicle: [None] for vehicle in self.problem.vehicles}
 
     def get_action(self, obs, new_requests, time_step):
         self.problem = obs
+        actions = [None for vehicle in self.problem.vehicles]
+
         if time_step == 0:
-            result = self.model.solve(stop=MaxIterations(1000), seed=42, display=False)
+            result = self.model.solve(stop=MaxIterations(1000), seed=42, display=True)
+
+            # Store the initial_solution in case we need it at some point and then update the self.routes (which will be changed dynamically)
+
+
+
+            org_solution = self.get_routes(result.best)
+
+            # We need to fix the indices because the algo gives the vehicles new ids for the customers
+            self.initial_routes = {}
+
+            sorted_new_requests = dict(sorted(new_requests.items()))
+            for vehicle_id, route in org_solution.items():
+                self.initial_routes[vehicle_id] = []
+                for idx in route:
+                    self.initial_routes[vehicle_id].append(list(sorted_new_requests.keys())[idx-1])
+
+            self.routes.update(self.initial_routes)
+
+            # Get actions for the vehicles
+            actions = [route[0] for route in self.routes.values()]
+
         else:
             # Check for new requests
             if len(new_requests) == 0:
@@ -46,12 +70,37 @@ class PyVRP():
                     )
                 # Here we then need to figure out what to do
                 # Yet to implement #
-            result = None
 
 
-        return result
+        # Remove the first stop in the routes of the vehicles that have action within this step
+        self.update_routes(self.problem.vehicles, self.routes)
+        return actions
 
 
+    def get_routes(self, solution):
+        # Initialize dictionary
+        route_text = f"""{solution}"""
+        routes_dict = {}
+
+        if route_text == '':
+            return routes_dict
+
+        # Process each route line
+        for line in route_text.strip().split("\n"):
+            parts = line.split(":")
+            route_id = int(parts[0].strip().replace("Route #", ""))
+            clients = list(map(int, parts[1].strip().split()))
+
+            # Route start at index 1 but vehicles at 0 -> route_id - 1
+
+            routes_dict[route_id-1] = clients
+        return routes_dict
+
+    def update_routes(self, vehicles, routes_dict):
+        for vehicle_id, routes in routes_dict.items():
+            if routes != [None] and vehicles[vehicle_id].current_status == Status.IDLE:  # Ensure the routes list is not exactly [None] and that we only pop routes of vehicles than are IDLE
+                if routes:  # Ensure the list is not empty
+                    routes.pop(0)  # Remove the first route
 
     def export_to_vrptw(self, problem: Problem, filepath: str = None) -> str:
         all_requests = [problem.depot] + list(problem.requests.values())

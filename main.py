@@ -17,7 +17,7 @@ def parse_arguments():
     parser.add_argument("--problem_name", type=str, required=True, help="Number of vehicles to simulate")
     parser.add_argument("--policy", type=int, required=False, help="Which policy will be used")
     parser.add_argument("--seed", type=int, required=False, help="seed for replicability")
-    parser.add_argument("--render", type=bool, required=False, help="whether or not we want to render the results")
+    parser.add_argument("--render", type=int, required=False, help="whether or not we want to render the results")
     parser.add_argument("--dlevel", type=float, required=False, help="determines the dynamicity level")
 
 
@@ -27,7 +27,7 @@ def parse_arguments():
         "problem_name": args.problem_name,
         "policy": args.policy if args.policy is not None and args.policy in [0, 1, 2] else 0,
         "seed": args.seed if args.seed is not None else 42,
-        "render": args.render if args.render is not None else False,
+        "render": True if args.render == 1 else False,
         "dlevel": args.dlevel if args.dlevel is not None else 0.0,
     }
     return config
@@ -80,7 +80,8 @@ def main():
             current_problem.requests.update(new_requests)
 
         # Get actions and step
-        current_problem, infos = env.step(current_problem, new_requests)
+        obs = {"problem": current_problem, "new_requests": new_requests}
+        current_problem, infos = env.step(obs)
 
         # Increment the current_time
         current_time += 1

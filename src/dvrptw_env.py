@@ -7,6 +7,7 @@ from src.algorithm.PyVRP import PyVRP
 from src.algorithm.MACS_VRPTW import MACSVRPTW
 
 from src.problem.problem import Problem
+from src.problem.vehicle import Status
 
 
 class DVRPTW_Env:
@@ -21,9 +22,17 @@ class DVRPTW_Env:
         self.seed = seed
 
         self.current_time = 0
-        self.current_vehicles = problem.vehicles
-        self.current_requests = problem.requests
-        self.current_routes = problem.distance_matrix
+        self.current_vehicles = self.problem.vehicles
+        self.current_requests = self.problem.requests
+        self.current_routes = self.problem.distance_matrix
+
+        self.vehicle_to_request = {}
+        self.request_to_vehicle = {}
+
+        self.vehicle_service_time =  {}
+        self.vehicle_arrival_time = {}
+
+        self.vehicle_movement = {}
 
         self.finished_requests = []
         self.missed_requests = []
@@ -34,29 +43,26 @@ class DVRPTW_Env:
     def reset(self):
         self.current_time = 0
 
-    def step(self, obs, new_requests):
-        self.problem = obs
+    def step(self, obs):
+        self.problem = obs["problem"]
         infos = {}
 
         # Get the action and the changes
-        action = self.policy.get_action(obs, new_requests, self.current_time)
+        actions = self.policy.get_action(obs["problem"], obs["new_requests"], self.current_time)
 
         # update vehicles position, request status, ...
-        self.update_observation(action)
+        self.update_observation(actions)
+
+        infos["missed_requests"] = self.missed_requests
+        infos["finished_requests"] = self.finished_requests
 
         if self.render_on:
             self.render()
         self.current_time += 1
-        return obs, infos
+        return self.problem, infos
 
 
     def render(self):
-        """
-                Plots customer and depot coordinates from a DVRPTW Problem instance.
-
-                Customers: blue circles
-                Depot: red star
-                """
         x_coords = []
         y_coords = []
         labels = []
@@ -96,5 +102,126 @@ class DVRPTW_Env:
         plt.close()
         pass
 
-    def update_observation(self, obs):
-        self.problem = self.problem
+    def update_observation(self, actions):
+        # First check all vehicles and their status
+        for vehicle in self.current_vehicles.values():
+            if vehicle.current_status == Status.IDLE:
+                # Those are vehicle that are just standing around and could visit a customer
+                # Check if there is an action for that vehicle
+                request_id = actions[vehicle.id]
+                if request_id is not None:
+                    # Set the Status to drive now and update the location
+                    vehicle.current_status = Status.DRIVING
+                    customer = self.problem.requests[request_id].customer
+
+                    # Write the request into the vehicle_to_request dict
+                    self.vehicle_to_request[vehicle.id] = {"vehicle_id": vehicle.id, "request_id": request_id}
+                    self.request_to_vehicle[request_id] = {"vehicle_id": vehicle.id, "request_id": request_id}
+
+                    # Write the time into a dict
+                    time = math.ceil(math.sqrt((vehicle.x - customer.x) ** 2 + (vehicle.y - customer.y) ** 2))
+                    self.vehicle_arrival_time[vehicle.id] = {"request_id": request_id, "time_left": time}
+
+                    # Update the coordinates
+                    self.vehicle_movement[vehicle.id] = {"dx": (customer.x - vehicle.x)/time, "dy": (customer.y - vehicle.y)/time}
+                    vehicle.x = vehicle.x + self.vehicle_movement[vehicle.id]["dx"]
+                    vehicle.y = vehicle.y + self.vehicle_movement[vehicle.id]["dy"]
+
+            elif vehicle.current_status == Status.DRIVING:
+                # Decrement the time_left by 1
+                self.vehicle_arrival_time[vehicle.id]["time_left"] -= 1
+
+                # Get the request the vehicle is driving towards
+                request = self.current_requests[self.vehicle_to_request[vehicle.id]["request_id"]]
+                request_id = request.id
+
+                # Check whether we've reached the location
+                if self.vehicle_arrival_time[vehicle.id]["time_left"] == 0:
+                    # We have reached the location
+
+                    # Check whether we are still within the time window after stepping <-> t in [t_start, t_end]
+                    if self.current_time + 1 >= request.time_window_start and self.current_time + 1 <= request.time_window_end:
+                        # We will reach the request in time and can go into SERVICE Status
+
+
+                        service_time = request.service_time
+                        self.vehicle_service_time[vehicle.id] = {"request_id": request_id, "service_time_left": service_time}
+                        vehicle.current_status = Status.SERVICE
+
+                    # We have reached the request too early
+                    elif self.current_time + 1 < request.time_window_start:
+                        # Go into WAITING Status
+                        vehicle.current_status = Status.WAITING
+
+                    else:
+                        # We missed a request and will go back into IDLE Status
+                        vehicle.current_status = Status.IDLE
+                        self.missed_requests.append(request_id)
+
+                    # Update the coordinates (we have reached the customer) no matter whether in time or not
+                    vehicle.x = request.customer.x
+                    vehicle.y = request.customer.y
+
+                else:
+                    # We have not reached the location
+
+                    # Update the coordinates
+                    vehicle.x = vehicle.x + self.vehicle_movement[vehicle.id]["dx"]
+                    vehicle.y = vehicle.y + self.vehicle_movement[vehicle.id]["dy"]
+
+            elif vehicle.current_status == Status.WAITING:
+                # Check whether there is a new action or whether we are ready to start the service
+                if actions[vehicle.id] is not None:
+                    # This is the code block we've seen in the IDLE statement
+
+                    # Set the Status to drive now and update the location
+                    vehicle.current_status = Status.DRIVING
+                    customer = self.problem.requests[request_id].customer
+
+                    # Write the request into the vehicle_to_request dict
+                    self.vehicle_to_request[vehicle.id] = {"vehicle_id": vehicle.id, "request_id": request_id}
+                    self.request_to_vehicle[request_id] = {"vehicle_id": vehicle.id, "request_id": request_id}
+
+                    # Write the time into a dict
+                    time = round(math.sqrt((vehicle.x - customer.x) ** 2 + (vehicle.y - customer.y) ** 2))
+                    self.vehicle_arrival_time[vehicle.id] = {"request_id": request_id, "time_left": time}
+
+                    # Update the coordinates
+                    vehicle.x = vehicle.x + (vehicle.x - customer.x) / time
+                    vehicle.y = vehicle.y + (vehicle.y - customer.y) / time
+
+                else:
+                    # Check whether we can go into SERVICE status
+                    request = self.current_requests[self.vehicle_to_request[vehicle.id]["request_id"]]
+                    request_id = request.id
+
+                    # Check whether we are within the time window after stepping <-> t in [t_start, t_end]
+                    if self.current_time + 1 >= request.time_window_start and self.current_time + 1 <= request.time_window_end:
+                        # We will reach the request in time and can go into SERVICE Status
+
+                        service_time = request.service_time
+                        self.vehicle_service_time[vehicle.id] = {"request_id": request_id,
+                                                                 "service_time_left": service_time}
+                        vehicle.current_status = Status.SERVICE
+
+                    else:
+                        # We will just keep on waiting
+                        pass
+
+            elif vehicle.current_status == Status.SERVICE:
+                # Decrement the service_time_left by 1
+                self.vehicle_service_time[vehicle.id]["service_time_left"] -= 1
+
+                request_id = self.vehicle_to_request[vehicle.id]["request_id"]
+
+                # Check whether or not we are done with the service
+                if self.vehicle_service_time[vehicle.id]["service_time_left"] == 0:
+                    # We are done with the service and ready for a new order
+                    vehicle.current_status = Status.IDLE
+                    self.finished_requests.append(request_id)
+
+                else:
+                    # We are not done and just keep doing our service
+                    pass
+
+
