@@ -1,5 +1,7 @@
 import matplotlib.pyplot as plt
 import os
+import copy
+import math
 from tabulate import tabulate
 from vrplib import read_solution
 
@@ -13,6 +15,7 @@ from pyvrp.plotting import (
 
 from pyvrp.stop import MaxIterations, MaxRuntime
 
+from src.problem import vehicle
 from src.problem.problem import Problem
 from src.problem.vehicle import Status
 
@@ -26,18 +29,21 @@ class PyVRP():
         self.model = Model.from_data(self.INSTANCE)
         self.seed = seed
         self.routes = {vehicle: [None] for vehicle in self.problem.vehicles}
+        self.time_step = 0
 
-    def get_action(self, obs, new_requests, time_step):
-        self.problem = obs
+    def get_action(self, obs):
+        # Gather info from obs
+        self.problem = obs["problem"]
+        new_requests = obs["new_requests"]
+        self.vehicle_arrival_time = obs["vehicle_arrival_time"]
+        self.vehicle_service_time = obs["vehicle_service_time"]
+
         actions = [None for vehicle in self.problem.vehicles]
 
-        if time_step == 0:
+        if self.time_step == 0:
             result = self.model.solve(stop=MaxIterations(1000), seed=42, display=True)
 
             # Store the initial_solution in case we need it at some point and then update the self.routes (which will be changed dynamically)
-
-
-
             org_solution = self.get_routes(result.best)
 
             # We need to fix the indices because the algo gives the vehicles new ids for the customers
@@ -49,7 +55,12 @@ class PyVRP():
                 for idx in route:
                     self.initial_routes[vehicle_id].append(list(sorted_new_requests.keys())[idx-1])
 
-            self.routes.update(self.initial_routes)
+            # Add the depot to the route
+            for vehicle_id, route in self.initial_routes.items():
+                if route is not None:
+                    self.initial_routes[vehicle_id].append(0)
+
+            self.routes.update(copy.deepcopy(self.initial_routes))
 
             # Get actions for the vehicles
             actions = [route[0] for route in self.routes.values()]
@@ -61,22 +72,141 @@ class PyVRP():
                 # Yet to implement #
                 pass
             else:
-                for req_id, req in new_requests.items():
-                    self.model.add_client(
-                        x=req.customer.x,
-                        y=req.customer.y,
-                        delivery=req.demand,
-                        tw_early=req.time_window_start,
-                        tw_late=req.time_window_end
-                    )
-                # Here we then need to figure out what to do
-                # Yet to implement #
+                self.greedy_insert_feasible_requests(new_requests)
 
+        for vehicle_id, routes in self.routes.items():
+            if routes != [None] and self.problem.vehicles[vehicle_id].current_status == Status.IDLE:
+                if routes:
+                    actions[vehicle_id] = routes[0]
 
         # Remove the first stop in the routes of the vehicles that have action within this step
         self.update_routes(self.problem.vehicles, self.routes)
+        self.time_step += 1
         return actions
 
+    def greedy_insert_feasible_requests(self, new_requests):
+        request_mapping = {}
+
+        # First add all new clients
+        for req_id, req in new_requests.items():
+            self.model.add_client(
+                x=req.customer.x,
+                y=req.customer.y,
+                delivery=req.demand,
+                tw_early=req.time_window_start,
+                tw_late=req.time_window_end
+            )
+            request_mapping[req_id] = req
+
+        for req_id, req in request_mapping.items():
+            best_cost = float("inf")
+            best_vehicle = None
+            best_position = None
+
+            for vehicle in self.problem.vehicles.values():
+                vehicle_id = vehicle.id
+                # First check the vehicles that are currently not at the depot
+                if vehicle.current_status == Status.IDLE and vehicle.x == self.problem.depot.customer.x and vehicle.y == self.problem.depot.customer.y:
+                    continue
+
+                current_route = self.routes[vehicle_id]
+                for i in range(0, len(current_route) + 1):
+                    new_route = current_route[:i] + [req_id] + current_route[i:]
+                    travel_cost = self.is_route_feasible(vehicle, new_route)
+                    if travel_cost != float("inf"):
+                        cost = travel_cost
+                        if cost < best_cost:
+                            best_cost = cost
+                            best_vehicle = vehicle_id
+                            best_position = i
+
+            if best_vehicle is not None and best_position is not None:
+                self.routes[best_vehicle].insert(best_position, req_id)
+            else:
+                # Route is corrupted by any insertion so we use a need vehicle
+                for vehicle in self.problem.vehicles.values():
+                    if vehicle.current_status == Status.IDLE and vehicle.x == self.problem.depot.customer.x and vehicle.y == self.problem.depot.customer.y:
+                        self.routes[vehicle.id] = [req_id, self.problem.depot.id]
+                        break
+
+
+    #--------------------------HELPER METHODS----------------------------#
+
+    def is_route_feasible(self, vehicle, route):
+        # Assuming we can't cancel the customer we are currently approaching
+        request_id = self.vehicle_arrival_time[vehicle.id]["request_id"]
+        if request_id == 0:
+            request = self.problem.depot
+        else:
+            request = self.problem.requests[request_id]
+
+        # Only different for IDLE
+        current_x = request.customer.x
+        current_y = request.customer.y
+
+        if vehicle.current_status == Status.DRIVING:
+            start_time = self.vehicle_arrival_time[vehicle.id]["time_of_arrival"] + request.service_time
+            load = vehicle.capacity - request.demand
+        elif vehicle.current_status == Status.SERVICE:
+            start_time = self.vehicle_service_time[vehicle.id]["time_of_completion"]
+            load = vehicle.capacity - request.demand
+        elif vehicle.current_status == Status.WAITING:
+            start_time = request.time_window_start + request.service_time
+            load = vehicle.capacity - request.demand
+        else:
+            # IDLE
+            current_x = vehicle.x
+            current_y = vehicle.y
+            start_time = self.time_step
+            load = vehicle.capacity
+
+        time = start_time
+        for req_id in route:
+            if req_id is None:
+                continue
+            if req_id == 0:
+                req = self.problem.depot
+            else:
+                req = self.problem.requests[req_id]
+            travel_time = math.ceil(math.dist((current_x, current_y), (req.customer.x, req.customer.y)))
+            time += travel_time
+            if time > req.time_window_end:
+                return float("inf")
+            time = max(time, req.time_window_start) + req.service_time
+            load -= req.demand
+            if load < 0:
+                return float("inf")
+
+            current_x = req.customer.x
+            current_y = req.customer.y
+
+        return time
+
+    def evaluate_route_cost(self, vehicle_id, route):
+        vehicle = self.problem.vehicles[vehicle_id]
+        time = vehicle.current_time
+        load = vehicle.capacity
+        current_x = vehicle.current_location.x
+        current_y = vehicle.current_location.y
+        total_cost = 0
+        for i, req_id in enumerate(route):
+            if req_id is None:
+                continue
+            req = self.problem.requests[req_id]
+            distance = ((current_x - req.customer.x) ** 2 + (current_y - req.customer.y) ** 2) ** 0.5
+            time += distance
+            if time > req.time_window_end:
+                return float("inf")
+            time = max(time, req.time_window_start) + req.service_duration
+            load -= req.demand
+            if load < 0:
+                return float("inf")
+            total_cost += distance
+
+            current_x = req.customer.x
+            current_y = req.customer.y
+
+        return total_cost
 
     def get_routes(self, solution):
         # Initialize dictionary

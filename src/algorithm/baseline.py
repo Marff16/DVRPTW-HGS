@@ -3,7 +3,7 @@ class Baseline:
         self.problem = obs
         self.seed = seed
 
-    def get_action(self, obs, new_requests, time_step):
+    def get_action(self, obs, time_step):
         # in this case obs = problem
 
         vehicles = obs.vehicles

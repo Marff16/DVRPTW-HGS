@@ -90,7 +90,13 @@ def main():
 
 
     end = time.perf_counter()
+    missed_requests = infos["missed_requests"]
+    finished_requests = infos["finished_requests"]
+
+    print(f"Finished Deliveries: {len(finished_requests)}")
+    print(f"Missed Deliveries: {len(missed_requests)}")
     print(f"Elapsed time: {end - start:.4f} seconds")
+
     print("done")
 
 if __name__ == "__main__":

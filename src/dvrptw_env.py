@@ -1,5 +1,6 @@
 import numpy as np
 import math
+import copy
 import matplotlib.pyplot as plt
 
 from src.algorithm.baseline import Baseline
@@ -24,7 +25,7 @@ class DVRPTW_Env:
         self.current_time = 0
         self.current_vehicles = self.problem.vehicles
         self.current_requests = self.problem.requests
-        self.current_routes = self.problem.distance_matrix
+        self.current_travel_times = self.problem.distance_matrix
 
         self.vehicle_to_request = {}
         self.request_to_vehicle = {}
@@ -45,10 +46,12 @@ class DVRPTW_Env:
 
     def step(self, obs):
         self.problem = obs["problem"]
+        obs["vehicle_arrival_time"] = self.vehicle_arrival_time
+        obs["vehicle_service_time"] = self.vehicle_service_time
         infos = {}
 
         # Get the action and the changes
-        actions = self.policy.get_action(obs["problem"], obs["new_requests"], self.current_time)
+        actions = self.policy.get_action(obs)
 
         # update vehicles position, request status, ...
         self.update_observation(actions)
@@ -112,7 +115,11 @@ class DVRPTW_Env:
                 if request_id is not None:
                     # Set the Status to drive now and update the location
                     vehicle.current_status = Status.DRIVING
-                    customer = self.problem.requests[request_id].customer
+
+                    if request_id == 0:
+                        customer = self.problem.depot.customer
+                    else:
+                        customer = self.problem.requests[request_id].customer
 
                     # Write the request into the vehicle_to_request dict
                     self.vehicle_to_request[vehicle.id] = {"vehicle_id": vehicle.id, "request_id": request_id}
@@ -120,7 +127,7 @@ class DVRPTW_Env:
 
                     # Write the time into a dict
                     time = math.ceil(math.sqrt((vehicle.x - customer.x) ** 2 + (vehicle.y - customer.y) ** 2))
-                    self.vehicle_arrival_time[vehicle.id] = {"request_id": request_id, "time_left": time}
+                    self.vehicle_arrival_time[vehicle.id] = {"request_id": request_id, "time_left": time, "time_of_arrival": self.current_time + time}
 
                     # Update the coordinates
                     self.vehicle_movement[vehicle.id] = {"dx": (customer.x - vehicle.x)/time, "dy": (customer.y - vehicle.y)/time}
@@ -132,8 +139,12 @@ class DVRPTW_Env:
                 self.vehicle_arrival_time[vehicle.id]["time_left"] -= 1
 
                 # Get the request the vehicle is driving towards
-                request = self.current_requests[self.vehicle_to_request[vehicle.id]["request_id"]]
-                request_id = request.id
+                request_id = self.vehicle_to_request[vehicle.id]["request_id"]
+                if request_id == 0:
+                    request = self.problem.depot
+                else:
+                    request = self.current_requests[self.vehicle_to_request[vehicle.id]["request_id"]]
+
 
                 # Check whether we've reached the location
                 if self.vehicle_arrival_time[vehicle.id]["time_left"] == 0:
@@ -145,7 +156,7 @@ class DVRPTW_Env:
 
 
                         service_time = request.service_time
-                        self.vehicle_service_time[vehicle.id] = {"request_id": request_id, "service_time_left": service_time}
+                        self.vehicle_service_time[vehicle.id] = {"request_id": request_id, "service_time_left": service_time, "time_of_completion": self.current_time + service_time + 1}
                         vehicle.current_status = Status.SERVICE
 
                     # We have reached the request too early
@@ -156,7 +167,6 @@ class DVRPTW_Env:
                     else:
                         # We missed a request and will go back into IDLE Status
                         vehicle.current_status = Status.IDLE
-                        self.missed_requests.append(request_id)
 
                     # Update the coordinates (we have reached the customer) no matter whether in time or not
                     vehicle.x = request.customer.x
@@ -184,7 +194,7 @@ class DVRPTW_Env:
 
                     # Write the time into a dict
                     time = round(math.sqrt((vehicle.x - customer.x) ** 2 + (vehicle.y - customer.y) ** 2))
-                    self.vehicle_arrival_time[vehicle.id] = {"request_id": request_id, "time_left": time}
+                    self.vehicle_arrival_time[vehicle.id] = {"request_id": request_id, "time_left": time, "time_of_arrival": self.current_time + time}
 
                     # Update the coordinates
                     vehicle.x = vehicle.x + (vehicle.x - customer.x) / time
@@ -200,8 +210,7 @@ class DVRPTW_Env:
                         # We will reach the request in time and can go into SERVICE Status
 
                         service_time = request.service_time
-                        self.vehicle_service_time[vehicle.id] = {"request_id": request_id,
-                                                                 "service_time_left": service_time}
+                        self.vehicle_service_time[vehicle.id] = {"request_id": request_id, "service_time_left": service_time, "time_of_completion": self.current_time + service_time + 1}
                         vehicle.current_status = Status.SERVICE
 
                     else:
@@ -213,15 +222,41 @@ class DVRPTW_Env:
                 self.vehicle_service_time[vehicle.id]["service_time_left"] -= 1
 
                 request_id = self.vehicle_to_request[vehicle.id]["request_id"]
+                if request_id == 0:
+                    request = self.problem.depot
+                else:
+                    request = self.problem.requests[request_id]
 
                 # Check whether or not we are done with the service
                 if self.vehicle_service_time[vehicle.id]["service_time_left"] == 0:
                     # We are done with the service and ready for a new order
-                    vehicle.current_status = Status.IDLE
-                    self.finished_requests.append(request_id)
+                    if request_id != 0:
+                        vehicle.current_status = Status.IDLE
+                        self.finished_requests.append(request_id)
+                        request.is_active = False
+                        request.is_done = True
+
+                        # Reduce capacity
+                        vehicle.capacity -= self.problem.requests[request_id].demand
+                    else:
+                        vehicle.current_status = Status.IDLE
+                        # Could also set the capacity back to original since we are at the depot
 
                 else:
                     # We are not done and just keep doing our service
                     pass
+
+        # Check for cargo that has been missed
+        missed_this_episode = []
+        for request in self.problem.requests.values():
+            done_deadline = request.time_window_end + request.service_time
+            if (done_deadline < self.current_time or done_deadline > self.problem.max_time) and not request.is_done:
+                if request.id not in self.missed_requests:
+                    missed_this_episode.append(request.id)
+                    self.missed_requests.append(request.id)
+                    request.is_active = False
+        if len(missed_this_episode) > 0:
+            print(f"In timestep {self.current_time} you've missed {len(missed_this_episode)} requests: {[request_id for request_id in missed_this_episode]}")
+
 
 
