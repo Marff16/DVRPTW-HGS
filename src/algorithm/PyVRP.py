@@ -113,6 +113,7 @@ class PyVRP():
                     continue
 
                 current_route = self.routes[vehicle_id]
+                # Try to fit it into the remaining route
                 for i in range(0, len(current_route) + 1):
                     new_route = current_route[:i] + [req_id] + current_route[i:]
                     travel_cost = self.is_route_feasible(vehicle, new_route)
