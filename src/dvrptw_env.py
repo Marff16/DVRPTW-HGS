@@ -153,9 +153,12 @@ class DVRPTW_Env:
                     vehicle.current_status = Status.DRIVING
 
                     if request_id == 0:
-                        customer = self.problem.depot.customer
+                        request = self.problem.depot
+                        customer = request.customer
                     else:
-                        customer = self.problem.requests[request_id].customer
+                        request = self.problem.requests[request_id]
+                        customer = request.customer
+
 
                     # Write the request into the vehicle_to_request dict
                     self.vehicle_to_request[vehicle.id] = {"vehicle_id": vehicle.id, "request_id": request_id}
@@ -173,17 +176,71 @@ class DVRPTW_Env:
                     # Here we need to consider the possibilty that we could be starting at a float time -> after serving a customer we loose the time until the next time_step -> we will call that alpha
                     alpha = 1 - (current_vehicle_time - int(current_vehicle_time))
                     if alpha != 1:
-                        # we have a float time
-                        vehicle.x = vehicle.x + (1+alpha)*self.vehicle_movement[vehicle.id]["dx"]
-                        vehicle.y = vehicle.y + (1+alpha)*self.vehicle_movement[vehicle.id]["dy"]
+                        if time == 1:
+                            vehicle.x = customer.x
+                            vehicle.y = customer.y
 
-                        # We need to update the vehicle movement so we will reach the next customer at a discrete time
-                        self.vehicle_movement[vehicle.id] = {"dx": (customer.x - vehicle.x) / (time-1),
-                                                             "dy": (customer.y - vehicle.y) / (time-1)}
+                            if self.current_time >= request.time_window_start and self.current_time <= request.time_window_end:
+
+                                service_time = request.service_time
+                                # Special case where after we go into IDLE we directly reach the next destination
+                                # Amount of time we already served
+                                diff = math.ceil(current_vehicle_time) - current_vehicle_time
+                                self.vehicle_service_time[vehicle.id] = {"request_id": request_id,
+                                                                         "service_time_left": service_time - diff,
+                                                                         "time_of_completion": math.ceil(
+                                                                             current_vehicle_time + service_time)}
+                                vehicle.time_served += service_time
+                                vehicle.current_status = Status.SERVICE
+
+                            # We have reached the request too early
+                            elif current_vehicle_time < request.time_window_start:
+                                # Go into WAITING Status - add to the waiting time
+                                if current_vehicle_time - int(current_vehicle_time) > 0:
+                                    vehicle.time_waited += 1 - (current_vehicle_time - int(current_vehicle_time))
+                                vehicle.current_status = Status.WAITING
+
+                            else:
+                                # We missed a request and will go back into IDLE Status
+                                vehicle.current_status = Status.IDLE
+                        else:
+                            # we have a float time
+                            vehicle.x = vehicle.x + (1+alpha)*self.vehicle_movement[vehicle.id]["dx"]
+                            vehicle.y = vehicle.y + (1+alpha)*self.vehicle_movement[vehicle.id]["dy"]
+
+                            # We need to update the vehicle movement so we will reach the next customer at a discrete time
+                            self.vehicle_movement[vehicle.id] = {"dx": (customer.x - vehicle.x) / (time-1),
+                                                                 "dy": (customer.y - vehicle.y) / (time-1)}
 
                     else:
-                        vehicle.x = vehicle.x + self.vehicle_movement[vehicle.id]["dx"]
-                        vehicle.y = vehicle.y + self.vehicle_movement[vehicle.id]["dy"]
+                        if time == 1:
+                            vehicle.x = customer.x
+                            vehicle.y = customer.y
+
+                            service_time = request.service_time
+                            # Special case where after we go into IDLE we directly reach the next destination
+                            if self.current_time >= request.time_window_start and self.current_time <= request.time_window_end:
+                                self.vehicle_service_time[vehicle.id] = {"request_id": request_id,
+                                                                         "service_time_left": service_time,
+                                                                         "time_of_completion": math.ceil(
+                                                                             current_vehicle_time + service_time)}
+                                vehicle.time_served += service_time
+                                vehicle.current_status = Status.SERVICE
+
+                            # We have reached the request too early
+                            elif current_vehicle_time < request.time_window_start:
+                                # Go into WAITING Status - add to the waiting time
+                                if current_vehicle_time - int(current_vehicle_time) > 0:
+                                    vehicle.time_waited += 1 - (current_vehicle_time - int(current_vehicle_time))
+                                vehicle.current_status = Status.WAITING
+
+                            else:
+                                # We missed a request and will go back into IDLE Status
+                                vehicle.current_status = Status.IDLE
+
+                        else:
+                            vehicle.x = vehicle.x + self.vehicle_movement[vehicle.id]["dx"]
+                            vehicle.y = vehicle.y + self.vehicle_movement[vehicle.id]["dy"]
 
                     # Add the time_driven already to the vehicle since we don't allow vehicles to turn around - dont round because we dont actually drive int times
                     vehicle.time_driven += time_float
