@@ -18,3 +18,4 @@ class Vehicle:
     current_status: Status
     x: float
     y: float
+    time_driven: float = 0.0
