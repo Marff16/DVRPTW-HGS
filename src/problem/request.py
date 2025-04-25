@@ -24,4 +24,5 @@ class Request:
     available_time: float
     is_active: bool = False
     is_done: bool = False
+    is_missed: bool = False
 

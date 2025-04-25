@@ -152,8 +152,10 @@ class DVRPTW_Env:
 
                     # Check whether we are still within the time window after stepping <-> t in [t_start, t_end]
                     if self.current_time + 1 >= request.time_window_start and self.current_time + 1 <= request.time_window_end:
-                        # We will reach the request in time and can go into SERVICE Status
+                        # We will reach the request in time and can go into SERVICE Status unless we returned to the depot
 
+                        if request_id == 0:
+                            vehicle.current_status = Status.DONE
 
                         service_time = request.service_time
                         self.vehicle_service_time[vehicle.id] = {"request_id": request_id, "service_time_left": service_time, "time_of_completion": self.current_time + service_time + 1}
@@ -246,6 +248,10 @@ class DVRPTW_Env:
                     # We are not done and just keep doing our service
                     pass
 
+            elif vehicle.current_status == Status.DONE:
+                # We won't do anything
+                pass
+
         # Check for cargo that has been missed
         missed_this_episode = []
         for request in self.problem.requests.values():
@@ -255,8 +261,11 @@ class DVRPTW_Env:
                     missed_this_episode.append(request.id)
                     self.missed_requests.append(request.id)
                     request.is_active = False
+                    request.is_missed = True
         if len(missed_this_episode) > 0:
-            print(f"In timestep {self.current_time} you've missed {len(missed_this_episode)} requests: {[request_id for request_id in missed_this_episode]}")
+            #print(f"In timestep {self.current_time} you've missed {len(missed_this_episode)} requests: {[request_id for request_id in missed_this_episode]}")
+            pass
+
 
 
 
