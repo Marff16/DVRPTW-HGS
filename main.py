@@ -1,6 +1,7 @@
 import os
 import copy
 import time
+import imageio.v2 as imageio
 
 import argparse
 from src.dvrptw_env import DVRPTW_Env
@@ -11,10 +12,14 @@ from src.problem.problem import Problem
 from src.algorithm.baseline import Baseline
 from src.algorithm.PyVRP import PyVRP
 
+def create_video():
+    images = sorted([f for f in os.listdir("frames") if f.endswith(".png")])
+    image_paths = [os.path.join("frames", img) for img in images]
 
-def scale_problem(problem: Problem, factor: int):
-    scaled_problem = problem
-    return scaled_problem
+    with imageio.get_writer('output_video.mp4', fps=10) as writer:
+        for image_path in image_paths:
+            image = imageio.imread(image_path)
+            writer.append_data(image)
 
 def parse_arguments():
     parser = argparse.ArgumentParser(description="Run Baseline")
@@ -22,6 +27,7 @@ def parse_arguments():
     parser.add_argument("--policy", type=int, required=False, help="Which policy will be used")
     parser.add_argument("--seed", type=int, required=False, help="seed for replicability")
     parser.add_argument("--render", type=int, required=False, help="whether or not we want to render the results")
+    parser.add_argument("--render_mode", type=str, required=False, help="how you want to render the results")
     parser.add_argument("--dlevel", type=float, required=False, help="determines the dynamicity level")
 
 
@@ -32,6 +38,7 @@ def parse_arguments():
         "policy": args.policy if args.policy is not None and args.policy in [0, 1, 2] else 0,
         "seed": args.seed if args.seed is not None else 42,
         "render": True if args.render == 1 else False,
+        "render_mode": args.render_mode if args.render_mode in ["human", "video"] else "human",
         "dlevel": args.dlevel if args.dlevel is not None else 0.0,
     }
     return config
@@ -43,15 +50,15 @@ Options are:
 --policy = (0 - baseline, 1 - PyVRP, 2 - MACS-VRPTW) 
 --seed = int
 --render = bool 
+--render_mode = ("human", "video")
 --dlevel = float in [0,1]
     """)
     config = parse_arguments()
-
     complete_problem = parse_vrptw_txt(config["problem_name"])
-    complete_problem = scale_problem(complete_problem, 10)
     policy = config["policy"]
     seed = config["seed"]
     render = config["render"]
+    render_mode = config["render_mode"]
     dlevel = config["dlevel"]
 
     # create the StochasticRequestRevealer using the args
@@ -93,7 +100,6 @@ Options are:
         req_revealer.current_time_step = current_time
 
 
-
     end = time.perf_counter()
     missed_requests = infos["missed_requests"]
     finished_requests = infos["finished_requests"]
@@ -101,10 +107,14 @@ Options are:
     print(f"Finished Deliveries: {len(finished_requests)}")
     print(f"Missed Deliveries: {len(missed_requests)}")
     print(f"Elapsed time: {end - start:.4f} seconds")
+    print(f"Elapsed time: {current_time} time steps")
     total_time_travelled = sum(vehicle.time_driven for vehicle in env.current_vehicles.values())
     print(f"Complete time travelled: {round(total_time_travelled, 2)}")
     amount_vehicles_used = sum(1 for vehicle in env.current_vehicles.values() if vehicle.was_used)
     print(f"Amount vehicles used: {amount_vehicles_used}")
+
+    if render == True and render_mode == "video":
+        create_video()
 
     print("done")
 

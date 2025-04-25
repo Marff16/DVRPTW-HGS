@@ -1,6 +1,7 @@
 import numpy as np
 import math
 import copy
+import os
 import matplotlib.pyplot as plt
 
 from src.algorithm.baseline import Baseline
@@ -12,7 +13,7 @@ from src.problem.vehicle import Status
 
 
 class DVRPTW_Env:
-    def __init__(self, problem:Problem, policy_version, seed=42, render=False):
+    def __init__(self, problem:Problem, policy_version, seed=42, render=False, render_mode="video"):
         self.problem = problem
         if policy_version == 0:
             self.policy = Baseline(self.problem, seed)
@@ -39,6 +40,9 @@ class DVRPTW_Env:
         self.missed_requests = []
 
         self.render_on = render
+        self.render_mode = render_mode # human or video
+        self.travel_history = {v_id: [0] for v_id in self.current_vehicles.keys()} if render else None
+        self.frame_counter = 0 if render else None
 
 
     def reset(self):
@@ -53,6 +57,13 @@ class DVRPTW_Env:
         # Get the action and the changes
         actions = self.policy.get_action(obs)
 
+        # Update the travel_history -> nice to have for rendering
+        if self.render_on:
+            for index, action in enumerate(actions):
+                if action is not None:
+                    self.travel_history[index].append(action)
+
+
         # update vehicles position, request status, ...
         self.update_observation(actions)
 
@@ -66,22 +77,22 @@ class DVRPTW_Env:
 
 
     def render(self):
-        x_coords = []
-        y_coords = []
-        labels = []
+        x_coord_req = []
+        y_coord_req = []
+        labels_req = []
 
         for req_id, req in self.problem.requests.items():
-            x_coords.append(req.customer.x)
-            y_coords.append(req.customer.y)
-            labels.append(str(req_id))
-
+            x_coord_req.append(req.customer.x)
+            y_coord_req.append(req.customer.y)
+            labels_req.append(str(req_id))
+        
         plt.figure(figsize=(10, 10))
 
         # Plot customers
-        plt.scatter(x_coords, y_coords, color='darkgreen', marker='o', s=30, label='Customers')
+        plt.scatter(x_coord_req, y_coord_req, color='darkgreen', marker='o', s=20, label='Customers')
 
         # In case you want to see the ids of the requests
-        # for x, y, label in zip(x_coords, y_coords, labels):
+        # for x, y, label in zip(x_coord_req, y_coord_req, labels_req):
         #     plt.text(x + 0.5, y + 0.5, label, fontsize=9)
 
         # Plot depot
@@ -90,20 +101,37 @@ class DVRPTW_Env:
         plt.scatter(depot_x, depot_y, color='red', marker='D', s=100, label='Depot')
         # plt.text(depot_x + 0.5, depot_y + 0.5, "Depot", fontsize=10, color='red')
 
+        plt.plot([], [], marker='_', color='blue', label='Route')
+        for route in self.travel_history.values():
+            if route:
+                # Extract x and y coordinates from the requests
+                x_coords = [self.problem.requests[req_id].customer.x if req_id != 0 else self.problem.depot.customer.x for req_id in route]
+                y_coords = [self.problem.requests[req_id].customer.y if req_id != 0 else self.problem.depot.customer.y for req_id in route]
+                # Plotting the points and connecting them with a blue line
+                plt.plot(x_coords, y_coords, marker='_', color='blue')
+
         plt.title(f"Location of Customer Requests and Depot at t = {self.current_time}", fontsize=15)
         plt.xlabel("X Coordinate", fontsize=15)
         tick_limit = math.ceil(self.problem.max_x/100)*100
         plt.xlim(0, tick_limit)
-        plt.xticks(ticks=np.arange(0, tick_limit+1, step=100), fontsize=12)
+        plt.xticks(ticks=np.arange(0, tick_limit+1, step=tick_limit/10), fontsize=12)
         plt.ylabel("Y Coordinate", fontsize=15)
         plt.ylim(0, tick_limit)
-        plt.yticks(ticks=np.arange(0, tick_limit+1, step=100), fontsize=12)
-        plt.grid(True)
+        plt.yticks(ticks=np.arange(0, tick_limit+1, step=tick_limit/10), fontsize=12)
         plt.axis('equal')
-        plt.legend(fontsize=12, bbox_to_anchor=(1.07, 1.1), loc='upper right')
-        plt.show()
+        plt.legend(fontsize=12, bbox_to_anchor=(1.07, 1.13), loc='upper right')
+        plt.grid(True)
+
+        if self.render_mode == "video":
+            # Save frame to disk
+            os.makedirs("frames", exist_ok=True)
+            plt.savefig(f"{os.getcwd()}/frames/{self.problem.name}_frame_{self.frame_counter:04d}.png")
+            # Increment frame counter
+            self.frame_counter += 1
+        if self.render_mode == "human":
+            plt.show()
         plt.close()
-        pass
+
 
     def update_observation(self, actions):
         # First check all vehicles and their status
