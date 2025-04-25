@@ -12,6 +12,10 @@ from src.algorithm.baseline import Baseline
 from src.algorithm.PyVRP import PyVRP
 
 
+def scale_problem(problem: Problem, factor: int):
+    scaled_problem = problem
+    return scaled_problem
+
 def parse_arguments():
     parser = argparse.ArgumentParser(description="Run Baseline")
     parser.add_argument("--problem_name", type=str, required=True, help="Number of vehicles to simulate")
@@ -34,16 +38,17 @@ def parse_arguments():
 
 def main():
     print("""
-    Options are: 
-    --problem_name: See instances folder
-    --policy = (0 - baseline, 1 - PyVRP, 2 - MACS-VRPTW) 
-    --seed = int
-    --render = bool 
-    --dlevel = float in [0,1]
+Options are: 
+--problem_name: See instances folder
+--policy = (0 - baseline, 1 - PyVRP, 2 - MACS-VRPTW) 
+--seed = int
+--render = bool 
+--dlevel = float in [0,1]
     """)
     config = parse_arguments()
 
     complete_problem = parse_vrptw_txt(config["problem_name"])
+    complete_problem = scale_problem(complete_problem, 10)
     policy = config["policy"]
     seed = config["seed"]
     render = config["render"]
@@ -86,7 +91,7 @@ def main():
         # Increment the current_time
         current_time += 1
         req_revealer.current_time_step = current_time
-        env.current_time = current_time
+
 
 
     end = time.perf_counter()
@@ -96,6 +101,10 @@ def main():
     print(f"Finished Deliveries: {len(finished_requests)}")
     print(f"Missed Deliveries: {len(missed_requests)}")
     print(f"Elapsed time: {end - start:.4f} seconds")
+    total_time_travelled = sum(vehicle.time_driven for vehicle in env.current_vehicles.values())
+    print(f"Complete time travelled: {round(total_time_travelled, 2)}")
+    amount_vehicles_used = sum(1 for vehicle in env.current_vehicles.values() if vehicle.was_used)
+    print(f"Amount vehicles used: {amount_vehicles_used}")
 
     print("done")
 

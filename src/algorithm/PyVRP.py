@@ -41,6 +41,7 @@ class PyVRP():
         actions = [None for vehicle in self.problem.vehicles]
 
         if self.time_step == 0:
+            # Can also use MaxRuntime(1) for 1 second e.g
             result = self.model.solve(stop=MaxIterations(1000), seed=42, display=True)
 
             # Store the initial_solution in case we need it at some point and then update the self.routes (which will be changed dynamically)
@@ -104,6 +105,8 @@ class PyVRP():
             best_position = None
 
             for vehicle in self.problem.vehicles.values():
+                if vehicle.current_status == Status.IDLE and vehicle.was_used:
+                    break
                 vehicle_id = vehicle.id
                 # First check the vehicles that are currently not at the depot
                 if vehicle.current_status == Status.IDLE and vehicle.x == self.problem.depot.customer.x and vehicle.y == self.problem.depot.customer.y:
@@ -144,6 +147,9 @@ class PyVRP():
         current_x = request.customer.x
         current_y = request.customer.y
 
+        # Keep track of the service time
+        service_time = request.service_time
+
         if vehicle.current_status == Status.DRIVING:
             start_time = self.vehicle_arrival_time[vehicle.id]["time_of_arrival"] + request.service_time
             load = vehicle.capacity - request.demand
@@ -159,6 +165,7 @@ class PyVRP():
             current_y = vehicle.y
             start_time = self.time_step
             load = vehicle.capacity
+            service_time = 0
 
         time = start_time
         for req_id in route:
@@ -172,7 +179,11 @@ class PyVRP():
             time += travel_time
             if time > req.time_window_end:
                 return float("inf")
-            time = max(time, req.time_window_start) + req.service_time
+
+            time_waiting_or_serving = max(time, req.time_window_start) + req.service_time
+            time = time_waiting_or_serving
+            service_time += time_waiting_or_serving
+
             load -= req.demand
             if load < 0:
                 return float("inf")
@@ -180,7 +191,8 @@ class PyVRP():
             current_x = req.customer.x
             current_y = req.customer.y
 
-        return time
+        # We have to exclude that since we only care for travelling costs
+        return time - service_time
 
     def evaluate_route_cost(self, vehicle_id, route):
         vehicle = self.problem.vehicles[vehicle_id]
@@ -247,7 +259,7 @@ TYPE : VRPTW
 DIMENSION : {len(all_requests)}
 VEHICLES : {len(problem.vehicles)}
 CAPACITY : {next(iter(problem.vehicles.values())).capacity}
-SERVICE_TIME : {problem.depot.service_time}
+SERVICE_TIME : {list(problem.requests.values())[0].service_time}
 EDGE_WEIGHT_TYPE : EUC_2D
 NODE_COORD_SECTION
 """ + "\n".join(node_lines) + """

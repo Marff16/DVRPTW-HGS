@@ -32,16 +32,28 @@ class StochasticRequestRevealer:
             self.amount_initial_release = len(requests_dict) - round(dynamicity_level * len(requests_dict))
 
             all_ids = list(requests_dict.keys())
-            initial_ids = set(self.random.sample(all_ids, min(self.amount_initial_release, len(all_ids))))
+            # All request with a tw starting at 0 HAVE to be in the inital release
+            requests_with_tw_0 = [key for key, req in requests_dict.items() if
+                                              req.time_window_start == 0]
+
+            remaining_ids = set(requests_dict) - set(requests_with_tw_0)
+
+            initial_ids = set(requests_with_tw_0).union(set(self.random.sample(list(remaining_ids), max(0, self.amount_initial_release - len(requests_with_tw_0)))))
+
 
             for req_id, req in requests_dict.items():
                 if req_id in initial_ids:
                     req.available_time = 0
                 else:
-                    req.available_time = self.random.randint(1, req.time_window_start)
+                    if req.time_window_start == 1:
+                        req.available_time = 1
+                    else:
+                        req.available_time = self.random.randint(1, req.time_window_start)
                 self.pending[req_id] = req
 
         else:
+            if dynamicity_level != 0.0:
+                print(f"You have passed a dlevel although the Problem is dynamic already\n")
             for req_id, req in requests_dict.items():
                 self.pending[req_id] = req
 
