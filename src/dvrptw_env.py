@@ -44,6 +44,9 @@ class DVRPTW_Env:
         self.travel_history = {v_id: [0] for v_id in self.current_vehicles.keys()} if render else None
         self.frame_counter = 0 if render else None
 
+        if self.render_on:
+            self.render()
+
 
     def reset(self):
         self.current_time = 0
@@ -72,7 +75,6 @@ class DVRPTW_Env:
 
         if self.render_on:
             self.render()
-        self.current_time += 1
         return self.problem, infos
 
 
@@ -134,6 +136,7 @@ class DVRPTW_Env:
 
 
     def update_observation(self, actions):
+        self.current_time += 1
         # First check all vehicles and their status
         for vehicle in self.current_vehicles.values():
             current_vehicle_time = vehicle.timestamp_deployed + vehicle.time_waited + vehicle.time_driven + vehicle.time_served
@@ -146,7 +149,7 @@ class DVRPTW_Env:
                     if not vehicle.is_active:
                         vehicle.is_active = True
                         vehicle.was_used = True
-                        vehicle.timestamp_deployed = float(self.current_time)
+                        vehicle.timestamp_deployed = float(self.current_time)-1
                     vehicle.current_status = Status.DRIVING
 
                     if request_id == 0:
@@ -167,9 +170,9 @@ class DVRPTW_Env:
 
 
                     # Update the coordinates
-                    # Here we need to consider the possibilty that we could be starting at a float time -> after serving a customer -> we will call that alpha
-                    alpha = current_vehicle_time - int(current_vehicle_time)
-                    if alpha != 0:
+                    # Here we need to consider the possibilty that we could be starting at a float time -> after serving a customer we loose the time until the next time_step -> we will call that alpha
+                    alpha = 1 - (current_vehicle_time - int(current_vehicle_time))
+                    if alpha != 1:
                         # we have a float time
                         vehicle.x = vehicle.x + (1+alpha)*self.vehicle_movement[vehicle.id]["dx"]
                         vehicle.y = vehicle.y + (1+alpha)*self.vehicle_movement[vehicle.id]["dy"]
@@ -198,13 +201,11 @@ class DVRPTW_Env:
 
 
                 # Check whether we've reached the location
-                # If time_left is in [0,1) we have reached the destination in between
-                if math.floor(self.vehicle_arrival_time[vehicle.id]["time_left"]) == 0:
+                if self.vehicle_arrival_time[vehicle.id]["time_of_arrival"] == self.current_time:
                     # We have reached the location
 
                     # Check whether we are still within the time window - use the exact arrival time -> else we could face some issues regarding missing time lines
-                    current_vehicle_time = vehicle.timestamp_deployed + vehicle.time_waited + vehicle.time_driven + vehicle.time_served
-                    if current_vehicle_time >= request.time_window_start and current_vehicle_time <= request.time_window_end:
+                    if self.current_time >= request.time_window_start and self.current_time <= request.time_window_end:
                         # We will reach the request in time and can go into SERVICE Status unless we returned to the depot
 
                         if request_id == 0:
@@ -212,14 +213,16 @@ class DVRPTW_Env:
                             vehicle.is_active = False
 
                         service_time = request.service_time
-                        self.vehicle_service_time[vehicle.id] = {"request_id": request_id, "service_time_left": service_time, "time_of_completion": math.ceil(current_vehicle_time + service_time)}
+                        diff = self.current_time - current_vehicle_time
+                        self.vehicle_service_time[vehicle.id] = {"request_id": request_id, "service_time_left": service_time - diff, "time_of_completion": math.ceil(current_vehicle_time + service_time)}
                         vehicle.time_served += service_time
                         vehicle.current_status = Status.SERVICE
 
                     # We have reached the request too early
                     elif current_vehicle_time < request.time_window_start:
-                        # Go into WAITING Status
-                        vehicle.time_waited += request.time_window_start - current_vehicle_time
+                        # Go into WAITING Status - add to the waiting time
+                        if current_vehicle_time - int(current_vehicle_time) > 0:
+                            vehicle.time_waited += 1 - (current_vehicle_time - int(current_vehicle_time))
                         vehicle.current_status = Status.WAITING
 
                     else:
@@ -239,6 +242,10 @@ class DVRPTW_Env:
 
             elif vehicle.current_status == Status.WAITING:
                 # Check whether there is a new action or whether we are ready to start the service
+
+                # Amount of time we have to wait till the next time step
+                vehicle.time_waited += 1
+
                 if actions[vehicle.id] is not None:
                     # We can't go to another customer while waiting for his time_window to open
                     pass
@@ -249,7 +256,7 @@ class DVRPTW_Env:
                     request_id = request.id
 
                     # Check whether we are within the time window after stepping <-> t in [t_start, t_end]
-                    if current_vehicle_time >= request.time_window_start and current_vehicle_time <= request.time_window_end:
+                    if self.current_time >= request.time_window_start and self.current_time <= request.time_window_end:
                         # We will reach the request in time and can go into SERVICE Status
 
                         service_time = request.service_time
@@ -258,7 +265,6 @@ class DVRPTW_Env:
                         vehicle.current_status = Status.SERVICE
 
                     else:
-                        # We will just keep on waiting
                         pass
 
             elif vehicle.current_status == Status.SERVICE:
@@ -272,7 +278,7 @@ class DVRPTW_Env:
                     request = self.problem.requests[request_id]
 
                 # Check whether or not we are done with the service
-                if self.vehicle_service_time[vehicle.id]["service_time_left"] == 0:
+                if self.vehicle_service_time[vehicle.id]["time_of_completion"] == self.current_time:
                     # We are done with the service and ready for a new order
                     if request_id != 0:
                         vehicle.current_status = Status.IDLE
