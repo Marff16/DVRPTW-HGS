@@ -42,7 +42,7 @@ class PyVRP():
 
         if self.time_step == 0:
             # Can also use MaxRuntime(1) for 1 second e.g
-            result = self.model.solve(stop=MaxIterations(1000), seed=42, display=True)
+            result = self.model.solve(stop=MaxIterations(1000), seed=42, display=False)
 
             # Store the initial_solution in case we need it at some point and then update the self.routes (which will be changed dynamically)
             org_solution = self.get_routes(result.best)
@@ -61,6 +61,7 @@ class PyVRP():
                 if route is not None:
                     self.initial_routes[vehicle_id].append(0)
 
+            # paste the initial_routes into routes which is our temporary storage that we will update each step
             self.routes.update(copy.deepcopy(self.initial_routes))
 
             # Get actions for the vehicles

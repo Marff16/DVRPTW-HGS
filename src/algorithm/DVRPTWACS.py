@@ -1,4 +1,4 @@
-class MACSVRPTW:
+class DVRPTWACS:
     def __init__(self, obs, seed=None):
         self.problem = obs
         self.seed = seed

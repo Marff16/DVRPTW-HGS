@@ -44,7 +44,7 @@ def parse_vrptw_txt(instance_name: str) -> Problem:
 
     root_dir = find_file(root_dir, instance_name)
     if root_dir is None:
-        assert ("Couldn't find any file")
+        raise Exception(f"Couldn't find any file named: {instance_name}")
 
     with open(root_dir, 'r') as file:
         lines = file.readlines()

@@ -7,10 +7,12 @@ import argparse
 from src.dvrptw_env import DVRPTW_Env
 from src.generator.requestRevealer import StochasticRequestRevealer
 from src.problem.parser import parse_vrptw_txt
-from src.problem.problem import Problem
+from src.problem.vehicle import Status
 
 from src.algorithm.baseline import Baseline
 from src.algorithm.PyVRP import PyVRP
+from src.algorithm.ACSBM import ACSBM
+from src.algorithm.DVRPTWACS import DVRPTWACS
 
 def create_video():
     images = sorted([f for f in os.listdir("frames") if f.endswith(".png")])
@@ -61,29 +63,40 @@ Options are:
     render_mode = config["render_mode"]
     dlevel = config["dlevel"]
 
+    #
+
     # create the StochasticRequestRevealer using the args
     req_revealer = StochasticRequestRevealer(requests_dict=copy.deepcopy(complete_problem.requests), dynamicity_level=dlevel, seed=seed)
 
-    # Use this for the looping argument
-    amount_requests_total = len(complete_problem.requests)
-
     # Get the current problem - that will overwrite the old problem which is no problem - else use deepcopy
     # Just using that to change the name
+    all_requests = complete_problem.requests
     current_problem = complete_problem
     del complete_problem
 
     current_problem.requests = req_revealer.get_new_requests()
 
+    # Initialise the policy
+    if policy == 0:
+        policy = Baseline(current_problem, seed)
+    elif policy == 1:
+        policy = PyVRP(current_problem, seed)
+    elif policy == 2:
+        policy = DVRPTWACS(current_problem, seed)
+    elif policy == 3:
+        policy = ACSBM(current_problem, seed)
+    else:
+        raise Exception("Invalid policy")
+
     # Initialise the environment
-    env = DVRPTW_Env(problem=current_problem, policy_version=policy, render=render)
+    env = DVRPTW_Env(problem=current_problem, render=render)
 
     # Start the simulation
-    done_or_missed_requests = []
     current_time = 0
 
     start = time.perf_counter()
 
-    while len(done_or_missed_requests) < amount_requests_total and current_time < current_problem.max_time :
+    while len(env.missed_requests) + len(env.finished_requests) < len(all_requests) and current_time < current_problem.max_time:
         if current_time == 0:
             new_requests = current_problem.requests
         else:
@@ -91,9 +104,12 @@ Options are:
             new_requests = req_revealer.get_new_requests()
             current_problem.requests.update(new_requests)
 
+
+        obs = {"problem": current_problem, "new_requests": new_requests, "vehicle_arrival_time": {}, "vehicle_service_time": {}}
+
         # Get actions and step
-        obs = {"problem": current_problem, "new_requests": new_requests}
-        current_problem, infos = env.step(obs)
+        actions = policy.get_action(obs)
+        current_problem, info = env.step(actions)
 
         # Increment the current_time
         current_time += 1
@@ -101,13 +117,13 @@ Options are:
 
 
     end = time.perf_counter()
-    missed_requests = infos["missed_requests"]
-    finished_requests = infos["finished_requests"]
+    missed_requests = env.missed_requests
+    finished_requests = env.finished_requests
 
     print(f"Finished Deliveries: {len(finished_requests)}")
     print(f"Missed Deliveries: {len(missed_requests)}")
-    print(f"Elapsed time: {end - start:.4f} seconds")
-    print(f"Elapsed time: {current_time} time steps")
+    print(f"Elapsed time: {end - start:.2f} seconds")
+    print(f"All Cargo was delivered or missed at: {current_time}/{current_problem.max_time} time steps")
     total_time_travelled = sum(vehicle.time_driven for vehicle in env.current_vehicles.values())
     print(f"Complete time travelled: {round(total_time_travelled, 2)}")
     amount_vehicles_used = sum(1 for vehicle in env.current_vehicles.values() if vehicle.was_used)
@@ -115,8 +131,6 @@ Options are:
 
     if render == True and render_mode == "video":
         create_video()
-
-    print("done")
 
 if __name__ == "__main__":
     main() 

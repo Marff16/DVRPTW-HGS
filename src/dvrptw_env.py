@@ -4,23 +4,13 @@ import copy
 import os
 import matplotlib.pyplot as plt
 
-from src.algorithm.baseline import Baseline
-from src.algorithm.PyVRP import PyVRP
-from src.algorithm.MACS_VRPTW import MACSVRPTW
-
 from src.problem.problem import Problem
 from src.problem.vehicle import Status
 
 
 class DVRPTW_Env:
-    def __init__(self, problem:Problem, policy_version, seed=42, render=False, render_mode="video"):
+    def __init__(self, problem:Problem, seed=42, render=False, render_mode="video"):
         self.problem = problem
-        if policy_version == 0:
-            self.policy = Baseline(self.problem, seed)
-        elif policy_version == 1:
-            self.policy = PyVRP(self.problem, seed)
-        else:
-            self.policy = MACSVRPTW(self.problem, seed)
         self.seed = seed
 
         self.current_time = 0
@@ -51,14 +41,8 @@ class DVRPTW_Env:
     def reset(self):
         self.current_time = 0
 
-    def step(self, obs):
-        self.problem = obs["problem"]
-        obs["vehicle_arrival_time"] = self.vehicle_arrival_time
-        obs["vehicle_service_time"] = self.vehicle_service_time
+    def step(self, actions):
         infos = {}
-
-        # Get the action and the changes
-        actions = self.policy.get_action(obs)
 
         # Update the travel_history -> nice to have for rendering
         if self.render_on:
@@ -165,52 +149,24 @@ class DVRPTW_Env:
                     self.request_to_vehicle[request_id] = {"vehicle_id": vehicle.id, "request_id": request_id}
 
                     # Write the time into a dict
+                    # time_float is min = 1
                     time_float = math.sqrt((vehicle.x - customer.x) ** 2 + (vehicle.y - customer.y) ** 2)
                     time = math.ceil(time_float)
                     self.vehicle_arrival_time[vehicle.id] = {"request_id": request_id, "time_left": time_float-1, "time_of_arrival": math.ceil(current_vehicle_time + time_float)}
 
                     self.vehicle_movement[vehicle.id] = {"dx": (customer.x - vehicle.x)/time, "dy": (customer.y - vehicle.y)/time}
 
-
                     # Update the coordinates
-                    # Here we need to consider the possibilty that we could be starting at a float time -> after serving a customer we loose the time until the next time_step -> we will call that alpha
-                    alpha = 1 - (current_vehicle_time - int(current_vehicle_time))
-                    if alpha != 1:
-                        if time == 1:
-                            vehicle.x = customer.x
-                            vehicle.y = customer.y
-
-                            if self.current_time >= request.time_window_start and self.current_time <= request.time_window_end:
-
-                                service_time = request.service_time
-                                # Special case where after we go into IDLE we directly reach the next destination
-                                # Amount of time we already served
-                                diff = math.ceil(current_vehicle_time) - current_vehicle_time
-                                self.vehicle_service_time[vehicle.id] = {"request_id": request_id,
-                                                                         "service_time_left": service_time - diff,
-                                                                         "time_of_completion": math.ceil(
-                                                                             current_vehicle_time + service_time)}
-                                vehicle.time_served += service_time
-                                vehicle.current_status = Status.SERVICE
-
-                            # We have reached the request too early
-                            elif current_vehicle_time < request.time_window_start:
-                                # Go into WAITING Status - add to the waiting time
-                                if current_vehicle_time - int(current_vehicle_time) > 0:
-                                    vehicle.time_waited += 1 - (current_vehicle_time - int(current_vehicle_time))
-                                vehicle.current_status = Status.WAITING
-
-                            else:
-                                # We missed a request and will go back into IDLE Status
-                                vehicle.current_status = Status.IDLE
-                        else:
+                    # Here we need to consider the possibilty that we could be starting at a float time
+                    alpha = self.current_time - current_vehicle_time
+                    if alpha < 1:
                             # we have a float time
-                            vehicle.x = vehicle.x + (1+alpha)*self.vehicle_movement[vehicle.id]["dx"]
-                            vehicle.y = vehicle.y + (1+alpha)*self.vehicle_movement[vehicle.id]["dy"]
+                            vehicle.x = vehicle.x + (alpha)*self.vehicle_movement[vehicle.id]["dx"]
+                            vehicle.y = vehicle.y + (alpha)*self.vehicle_movement[vehicle.id]["dy"]
 
                             # We need to update the vehicle movement so we will reach the next customer at a discrete time
-                            self.vehicle_movement[vehicle.id] = {"dx": (customer.x - vehicle.x) / (time-1),
-                                                                 "dy": (customer.y - vehicle.y) / (time-1)}
+                            self.vehicle_movement[vehicle.id] = {"dx": (customer.x - vehicle.x) / (time),
+                                                                 "dy": (customer.y - vehicle.y) / (time)}
 
                     else:
                         if time == 1:
@@ -222,7 +178,7 @@ class DVRPTW_Env:
                             if self.current_time >= request.time_window_start and self.current_time <= request.time_window_end:
                                 self.vehicle_service_time[vehicle.id] = {"request_id": request_id,
                                                                          "service_time_left": service_time,
-                                                                         "time_of_completion": math.ceil(
+                                                                         "time_of_completion": math.floor(
                                                                              current_vehicle_time + service_time)}
                                 vehicle.time_served += service_time
                                 vehicle.current_status = Status.SERVICE
@@ -242,7 +198,7 @@ class DVRPTW_Env:
                             vehicle.x = vehicle.x + self.vehicle_movement[vehicle.id]["dx"]
                             vehicle.y = vehicle.y + self.vehicle_movement[vehicle.id]["dy"]
 
-                    # Add the time_driven already to the vehicle since we don't allow vehicles to turn around - dont round because we dont actually drive int times
+                    # Add the time_driven already to the vehicle since we don't allow vehicles to turn around - don't round because we don't actually drive int times
                     vehicle.time_driven += time_float
 
             elif vehicle.current_status == Status.DRIVING:
@@ -268,12 +224,12 @@ class DVRPTW_Env:
                         if request_id == 0:
                             vehicle.current_status = Status.DONE
                             vehicle.is_active = False
-
-                        service_time = request.service_time
-                        diff = self.current_time - current_vehicle_time
-                        self.vehicle_service_time[vehicle.id] = {"request_id": request_id, "service_time_left": service_time - diff, "time_of_completion": math.ceil(current_vehicle_time + service_time)}
-                        vehicle.time_served += service_time
-                        vehicle.current_status = Status.SERVICE
+                        else:
+                            service_time = request.service_time
+                            diff = self.current_time - current_vehicle_time
+                            self.vehicle_service_time[vehicle.id] = {"request_id": request_id, "service_time_left": service_time - diff, "time_of_completion": math.floor(current_vehicle_time + service_time)}
+                            vehicle.time_served += service_time
+                            vehicle.current_status = Status.SERVICE
 
                     # We have reached the request too early
                     elif current_vehicle_time < request.time_window_start:
@@ -317,7 +273,7 @@ class DVRPTW_Env:
                         # We will reach the request in time and can go into SERVICE Status
 
                         service_time = request.service_time
-                        self.vehicle_service_time[vehicle.id] = {"request_id": request_id, "service_time_left": service_time, "time_of_completion": math.ceil(current_vehicle_time + service_time)}
+                        self.vehicle_service_time[vehicle.id] = {"request_id": request_id, "service_time_left": service_time, "time_of_completion": math.floor(current_vehicle_time + service_time)}
                         vehicle.time_served += service_time
                         vehicle.current_status = Status.SERVICE
 
@@ -334,7 +290,7 @@ class DVRPTW_Env:
                 else:
                     request = self.problem.requests[request_id]
 
-                # Check whether or not we are done with the service
+                # Check whether or not we are done with the service in this timestep or between this and the next one
                 if self.vehicle_service_time[vehicle.id]["time_of_completion"] == self.current_time:
                     # We are done with the service and ready for a new order
                     if request_id != 0:
