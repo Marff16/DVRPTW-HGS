@@ -13,6 +13,7 @@ from src.algorithm.baseline import Baseline
 from src.algorithm.PyVRP import PyVRP
 from src.algorithm.ACSBM import ACSBM
 from src.algorithm.DVRPTWACS import DVRPTWACS
+from src.algorithm.HGS import HGS
 
 def create_video():
     images = sorted([f for f in os.listdir("frames") if f.endswith(".png")])
@@ -82,8 +83,10 @@ Options are:
     elif policy == 1:
         policy = PyVRP(current_problem, seed)
     elif policy == 2:
-        policy = DVRPTWACS(current_problem, seed)
+        policy = HGS(current_problem, seed)
     elif policy == 3:
+        policy = DVRPTWACS(current_problem, seed)
+    elif policy == 4:
         policy = ACSBM(current_problem, seed)
     else:
         raise Exception("Invalid policy")
