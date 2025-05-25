@@ -38,7 +38,7 @@ def parse_arguments():
 
     config = {
         "problem_name": args.problem_name,
-        "policy": args.policy if args.policy is not None and args.policy in [0, 1, 2] else 0,
+        "policy": args.policy if args.policy is not None and args.policy in [0, 1, 2, 3, 4] else 0,
         "seed": args.seed if args.seed is not None else 42,
         "render": True if args.render == 1 else False,
         "render_mode": args.render_mode if args.render_mode in ["human", "video"] else "human",
@@ -108,7 +108,7 @@ Options are:
             current_problem.requests.update(new_requests)
 
 
-        obs = {"problem": current_problem, "new_requests": new_requests, "vehicle_arrival_time": {}, "vehicle_service_time": {}}
+        obs = {"problem": current_problem, "new_requests": new_requests, "vehicle_arrival_time": {}, "vehicle_service_time": {}, "current_time": current_time, "max_time": current_problem.max_time}
 
         # Get actions and step
         actions = policy.get_action(obs)

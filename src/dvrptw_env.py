@@ -50,7 +50,6 @@ class DVRPTW_Env:
                 if action is not None:
                     self.travel_history[index].append(action)
 
-
         # update vehicles position, request status, ...
         self.update_observation(actions)
 

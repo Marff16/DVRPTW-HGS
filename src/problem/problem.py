@@ -27,5 +27,8 @@ class Problem:
     def add_request(self, request: Request):
         self.requests[request.id] = request
 
+    def distance(self, i, j):
+        return self.distance_matrix[i, j]
+
 
 
