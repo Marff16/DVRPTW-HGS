@@ -5,7 +5,7 @@ from collections import defaultdict
 from src.problem.vehicle import Status
 
 class DVRPTWACS:
-    def __init__(self, problem, seed, time_slice_duration=10):
+    def __init__(self, problem, seed, time_slice_duration=1):
         self.problem = problem
         self.time_slice_duration = time_slice_duration
         self.planner = Planner(problem, time_slice_duration)
@@ -56,9 +56,6 @@ class DVRPTWACS:
 
                     if nodes_to_commit:
                         self.planner.commit_nodes()
-
-
-
 
 
         # best_tours = self.optimizer.ant_colony_optimization(
@@ -152,7 +149,7 @@ class Planner:
                 service_time_i =  request_i.service_time
                 driving_cost = self.problem.distance(i, next_request)
 
-                self.request_started[next_request] = request_start_i + service_time_i + driving_cost
+                self.request_started[next_request] = max(request_start_i + service_time_i + driving_cost, self.problem.requests[next_request].time_window_start)
 
                 # Update tour tightness
                 time_window_end = self.problem.requests[next_request].time_window_end
