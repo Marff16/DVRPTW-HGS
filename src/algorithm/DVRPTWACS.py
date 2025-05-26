@@ -57,13 +57,13 @@ class DVRPTWACS:
                     if nodes_to_commit:
                         self.planner.commit_nodes()
 
-
-        # best_tours = self.optimizer.ant_colony_optimization(
-        #     available_requests,
-        #     self.planner.tours,
-        #     self.planner.request_started,
-        #     self.planner.capacities,
-        # )
+        best_tours = self.optimizer.ant_colony_optimization(
+            self.current_requests,
+            self.planner.tours,
+            self.planner.request_started,
+            self.planner.capacities,
+        )
+        self.planner.tours = best_tours
 
         # self.planner.tours = best_tours
 
@@ -364,19 +364,19 @@ class Optimizer:
 
         for _ in range(30):
             for _ in range(num_ants):
-                ant_tours = {v.id: [0] for v in self.problem.vehicles}
+                ant_tours = {v: [0] for v in self.problem.vehicles}
                 visited = set()
                 caps = capacities.copy()
                 rs = {rid: 0 if rid == 0 else float("inf") for rid in self.problem.requests}
 
                 for vehicle in self.problem.vehicles:
                     while True:
-                        current = ant_tours[vehicle.id][-1]
+                        current = ant_tours[vehicle][-1]
                         candidates = []
                         for rid, req in available_requests.items():
                             if rid in visited:
                                 continue
-                            if self._is_feasible(current, rid, caps[vehicle.id], rs):
+                            if self._is_feasible(current, rid, caps[vehicle], rs):
                                 heuristic = 1.0 / (self._metric(current, rid, rs) + 1e-6)
                                 desirability = tau[current][rid] ** alpha * heuristic ** beta
                                 candidates.append((rid, desirability))
@@ -396,9 +396,9 @@ class Optimizer:
                                     next_node = rid
                                     break
 
-                        ant_tours[vehicle.id].append(next_node)
+                        ant_tours[vehicle].append(next_node)
                         visited.add(next_node)
-                        caps[vehicle.id] -= self.problem.requests[next_node].demand
+                        caps[vehicle] -= self.problem.requests[next_node].demand
 
                 total_distance = sum(
                     self.problem.distance(i, j)
