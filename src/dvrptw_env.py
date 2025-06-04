@@ -133,6 +133,7 @@ class DVRPTW_Env:
                         vehicle.is_active = True
                         vehicle.was_used = True
                         vehicle.timestamp_deployed = float(self.current_time)-1
+                        current_vehicle_time = vehicle.timestamp_deployed
                     vehicle.current_status = Status.DRIVING
 
                     if request_id == 0:

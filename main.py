@@ -11,7 +11,7 @@ from src.problem.vehicle import Status
 
 from src.algorithm.baseline import Baseline
 from src.algorithm.PyVRP import PyVRP
-from src.algorithm.ACSBM import ACSBM
+from src.algorithm.ACSKM import ACSKM
 from src.algorithm.DVRPTWACS import DVRPTWACS
 from src.algorithm.HGS import HGS
 
@@ -87,7 +87,7 @@ Options are:
     elif policy == 3:
         policy = DVRPTWACS(current_problem, seed)
     elif policy == 4:
-        policy = ACSBM(current_problem, seed)
+        policy = ACSKM(current_problem, seed)
     else:
         raise Exception("Invalid policy")
 
