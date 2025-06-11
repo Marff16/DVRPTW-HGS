@@ -12,7 +12,6 @@ from src.problem.vehicle import Status
 from src.algorithm.baseline import Baseline
 from src.algorithm.PyVRP import PyVRP
 from src.algorithm.ACSKM import ACSKM
-from src.algorithm.DVRPTWACS import DVRPTWACS
 from src.algorithm.HGS import HGS
 
 def create_video():
@@ -85,8 +84,6 @@ Options are:
     elif policy == 2:
         policy = HGS(current_problem, seed)
     elif policy == 3:
-        policy = DVRPTWACS(current_problem, seed)
-    elif policy == 4:
         policy = ACSKM(current_problem, seed)
     else:
         raise Exception("Invalid policy")

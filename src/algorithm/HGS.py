@@ -13,18 +13,19 @@ from pyvrp._pyvrp import ProblemData, RandomNumberGenerator, Solution
 from pyvrp.search import LocalSearch, compute_neighbours
 from pyvrp.crossover import ordered_crossover as ox
 from pyvrp.crossover import selective_route_exchange as srex
-from pyvrp.stop import MaxIterations
+from pyvrp.stop import MaxRuntime
 from pyvrp.solve import SolveParams, solve
 from pyvrp.diversity import broken_pairs_distance as bpd
 
 from src.algorithm.PyVRP import PyVRP
+from src.algorithm.ACSKM import split_time_interval
 
 def _to_problem_data(problem):
     pyvrp = PyVRP(problem)
     data = pyvrp.model.data()
     return data
 
-def get_solver(problem, seed):
+def get_solver(problem, seed=42):
     # Converts the custom Problem object into internal ProblemData format
     problem_data = _to_problem_data(problem)
 
@@ -71,20 +72,61 @@ def get_solver(problem, seed):
     return solver
 
 class HGS:
-    def __init__(self, problem, seed=None, time_slice_duration=100):
+    def __init__(self, problem, seed=None, t_working_day=100, amount_slices=50):
         self.problem = problem
         self.seed = seed
 
         self.solver = get_solver(problem, seed)
 
         self.max_time = problem.max_time
-        self.time_slice_duration = time_slice_duration
-        self.amount_slices = math.ceil(self.max_time / self.time_slice_duration)
-        self.time_slices = []
+        self.time_slice_duration = problem.max_time // amount_slices
+        self.slice_cpu_time = t_working_day / amount_slices
+        self.t_working_day = t_working_day
+        self.amount_slices = amount_slices
+        self.time_slices = split_time_interval(self.max_time, self.amount_slices)
+
+        self.current_time_slice_idx = 0
+        self.current_time_slice = self.time_slices[self.current_time_slice_idx]
+
+        # For storing requests that occur within time slices
+        self.request_storage = []
+        self.requests_done = {vehicle_id: [] for vehicle_id in self.problem.vehicles}
+        self.seed = []
+
 
     def get_action(self, obs):
-        # in this case obs = problem
+        # Extract relevant infos
         problem = obs["problem"]
+        new_requests = obs["new_requests"]
+        current_time = obs["current_time"]
+
+        # First add new requests to the request_storage
+        self.request_storage.extend(list(new_requests.items()))
+
+        # Set vehicle actions to None
+        actions = [None for vehicle in problem.vehicles]
+
+        if current_time == 0:
+            # Find an initial solution
+            res = self.solver.run(stop=MaxRuntime(self.slice_cpu_time), collect_stats=False, display=True)
+            # clear the storage
+            self.request_storage = []
+
+
+        elif current_time >= self.current_time_slice[1]:
+            # We have reached a new time slice -> update
+            self.update_time_slice()
+
+            # If there has been new cargo -> integrate
+            if self.request_storage:
+                # Update solver Object -> not quite sure how exactly
+                # What can we keep and what not (how to update the current time in the algo?)
+                self.solver = get_solver(problem)
+
+                # Find new solution
+                res = self.solver.run(stop=MaxRuntime(self.slice_cpu_time), collect_stats=False, display=False)
+                # WIP
+                pass
 
         vehicles = problem.vehicles
         requests = problem.requests
@@ -93,4 +135,8 @@ class HGS:
         vehicle_actions = {vehicle_id: None for vehicle_id in vehicles}
 
         return vehicle_actions
+
+    def update_time_slice(self):
+        self.current_time_slice_idx += 1
+        self.current_time_slice = self.time_slices[self.current_time_slice_idx]
 
