@@ -46,7 +46,7 @@ class DVRPTW_Env:
 
         # Update the travel_history -> nice to have for rendering
         if self.render_on:
-            for index, action in enumerate(actions):
+            for index, action in actions.items():
                 if action is not None:
                     self.travel_history[index].append(action)
 
