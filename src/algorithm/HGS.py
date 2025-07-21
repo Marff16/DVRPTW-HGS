@@ -18,12 +18,29 @@ from pyvrp.solve import SolveParams, solve
 from pyvrp.diversity import broken_pairs_distance as bpd
 
 from src.algorithm.PyVRP import PyVRP
-from src.algorithm.ACSKM import split_time_interval
 
 def _to_problem_data(problem):
     pyvrp = PyVRP(problem)
     data = pyvrp.model.data()
     return data
+
+def _split_time_interval(N, m):
+    # N is total time
+    # m is number of intervals
+    base = N // m
+    remainder = N % m
+
+    intervals = []
+    start = 0
+
+    for i in range(m):
+        # Add 1 to some intervals if there's a remainder
+        length = base + 1 if i < remainder else base
+        end = start + length
+        intervals.append((start, end))
+        start = end
+
+    return intervals
 
 def get_solver(problem, seed=42):
     # Converts the custom Problem object into internal ProblemData format
@@ -96,7 +113,7 @@ class HGS:
         self.time_slice_duration = problem.max_time // amount_slices
         self.slice_cpu_time = t_working_day / amount_slices
         self.amount_slices = amount_slices
-        self.time_slices = split_time_interval(self.max_time, self.amount_slices)
+        self.time_slices = _split_time_interval(self.max_time, self.amount_slices)
 
         self.projected_arrival_times = {request_id: float("inf") for request_id in problem.requests}
 

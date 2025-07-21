@@ -9,9 +9,7 @@ from src.generator.requestRevealer import StochasticRequestRevealer
 from src.problem.parser import parse_vrptw_txt
 from src.problem.vehicle import Status
 
-from src.algorithm.baseline import Baseline
 from src.algorithm.PyVRP import PyVRP
-from src.algorithm.ACSKM import ACSKM
 from src.algorithm.HGS import HGS
 
 def create_video():
@@ -78,13 +76,9 @@ Options are:
 
     # Initialise the policy
     if policy == 0:
-        policy = Baseline(current_problem, seed)
-    elif policy == 1:
         policy = PyVRP(current_problem, seed)
-    elif policy == 2:
+    elif policy == 1:
         policy = HGS(current_problem, seed)
-    elif policy == 3:
-        policy = ACSKM(current_problem, seed)
     else:
         raise Exception("Invalid policy")
 
