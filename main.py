@@ -47,7 +47,7 @@ def main():
     print("""
 Options are: 
 --problem_name: See instances folder
---policy = (0 - baseline, 1 - PyVRP, 2 - MACS-VRPTW) 
+--policy = (0 - PvVRP, 1 - HGS) 
 --seed = int
 --render = bool 
 --render_mode = ("human", "video")
