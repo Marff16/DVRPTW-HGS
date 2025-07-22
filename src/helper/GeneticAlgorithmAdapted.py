@@ -26,7 +26,7 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
 
         return Solution(self._data, new_routes)
 
-    def run(self, stop, collect_stats=True, display=False):
+    def run(self, stop, collect_stats=True, display=False, init=False):
         print_progress = ProgressPrinter(should_print=display)
         print_progress.start(self._data)
 
@@ -35,9 +35,9 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
         iters = 0
         iters_no_improvement = 1
 
-        for sol in self._initial_solutions:
-            sol = self._apply_committed_prefixes(sol)
-            self._pop.add(sol, self._cost_evaluator)
+        if init:
+            for sol in self._initial_solutions:
+                self._pop.add(sol, self._cost_evaluator)
 
         while not stop(self._cost_evaluator.cost(self._best)):
             iters += 1
@@ -48,7 +48,6 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
                 self._pop.clear()
 
                 for sol in self._initial_solutions:
-                    sol = self._apply_committed_prefixes(sol)
                     self._pop.add(sol, self._cost_evaluator)
 
             curr_best = self._cost_evaluator.cost(self._best)

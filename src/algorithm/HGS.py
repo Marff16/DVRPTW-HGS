@@ -119,7 +119,7 @@ class HGS:
                 self.problem_data, self.pm, self.rng, self.pop, self.ls, self.crossover,
                 init, self.params.genetic, committed_prefixes={})
 
-            self.current_solution = self.solver.run(stop=MaxRuntime(self.slice_cpu_time))
+            self.current_solution = self.solver.run(stop=MaxRuntime(self.slice_cpu_time), init=True)
             self.convert_solution(self.current_solution.best)
             self.update_projected_starting_times()
             self.request_storage.clear()
@@ -151,7 +151,7 @@ class HGS:
                     self.problem_data, self.pm, self.rng, self.pop, self.ls, self.crossover,
                     new_solutions, self.params.genetic, committed_prefixes=self.vehicle_commits)
 
-                self.current_solution = self.solver.run(stop=MaxRuntime(self.slice_cpu_time))
+                self.current_solution = self.solver.run(stop=MaxRuntime(self.slice_cpu_time), init=False)
                 self.convert_solution(self.current_solution.best)
                 self.update_projected_starting_times()
                 self.request_storage.clear()
