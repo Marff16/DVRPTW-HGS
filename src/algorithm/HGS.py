@@ -1,4 +1,5 @@
 import copy
+import random
 
 from pyvrp._pyvrp import ProblemData, RandomNumberGenerator, Solution
 from pyvrp.Population import Population
@@ -10,6 +11,7 @@ from pyvrp.crossover import selective_route_exchange as srex, ordered_crossover 
 from pyvrp.stop import MaxRuntime
 from src.helper.GeneticAlgorithmAdapted import GeneticAlgorithmAdapted
 from src.algorithm.PyVRP import PyVRP
+
 
 def _to_problem_data(problem):
     """
@@ -299,11 +301,12 @@ class HGS:
 
         return committed_feasible
 
-    def generate_new_solutions(self, new_clients: list[int], top_solutions: list[Solution], num_random: int = 10) -> list[Solution]:
+    def generate_new_solutions(
+            self, new_clients: list[int], top_solutions: list[Solution], num_random: int = 10) -> list[Solution]:
         """
         Generates new solution candidates:
           - Clones of top-ranked solutions with new clients injected arbitrarily.
-          - Random solutions for population diversity.
+          - Random solutions based on committed prefixes, with remaining clients distributed randomly.
 
         @param new_clients Internal client IDs to add
         @param top_solutions List of top existing solutions to base new ones on
@@ -312,6 +315,7 @@ class HGS:
         """
         seeded_solutions = []
 
+        # Generate solutions from top-ranked ones
         for sol in top_solutions:
             base_routes = [list(route) for route in sol.routes()]
             base_routes = apply_committed_prefixes(base_routes, self.vehicle_commits)
@@ -325,8 +329,33 @@ class HGS:
             except RuntimeError:
                 continue
 
+        # Generate random solutions from committed prefixes
         total_needed = max(self.params.population.min_pop_size - len(seeded_solutions), num_random)
-        random_solutions = [Solution.make_random(self.problem_data, self.rng) for _ in range(total_needed)]
+        random_solutions = []
+
+        python_rng = random.Random(self.seed)  # ensure deterministic randomness
+
+        for _ in range(total_needed):
+            try:
+                # Start each route with committed prefix
+                base_routes = [list(self.vehicle_commits.get(i, []))
+                               for i in range(self.problem_data.num_vehicles)]
+
+                # Determine clients not yet committed
+                committed = {client for prefix in self.vehicle_commits.values() for client in prefix}
+                all_clients = set(range(1, self.problem_data.num_clients + 1))
+                unassigned_clients = list(all_clients - committed)
+
+                python_rng.shuffle(unassigned_clients)
+
+                # Distribute randomly across routes
+                for client in unassigned_clients:
+                    vehicle = python_rng.randint(0, self.problem_data.num_vehicles - 1)
+                    base_routes[vehicle].append(client)
+
+                random_solutions.append(Solution(self.problem_data, base_routes))
+            except RuntimeError:
+                continue
 
         return seeded_solutions + random_solutions
 
