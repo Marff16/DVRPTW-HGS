@@ -120,7 +120,7 @@ class HGS:
                 self.problem_data, self.pm, self.rng, self.pop, self.ls, self.crossover,
                 init, self.params.genetic, committed_prefixes={})
 
-            self.current_solution = self.solver.run(stop=MaxRuntime(10), init=True)
+            self.current_solution = self.solver.run(stop=MaxRuntime(2), init=True)
             self.convert_solution(self.current_solution.best)
 
             self.update_projected_starting_times()
@@ -143,10 +143,12 @@ class HGS:
 
                 new_clients = [self.request_id_to_internal[req_id] for req_id, _ in self.request_storage]
                 self.remove_stale_solutions(new_clients)
+
                 new_solutions = self.generate_new_solutions(new_clients, top_solutions=top_feasible_solutions)
                 for sol in new_solutions:
                     self.pop.add(sol, self.cost_eval)
 
+                # If there are too many solutions in the population remove the worst ones
                 while len(self.pop) > self.params.population.max_pop_size:
                     self.pop.remove_worst()
 
@@ -154,7 +156,7 @@ class HGS:
                     self.problem_data, self.pm, self.rng, self.pop, self.ls, self.crossover,
                     new_solutions, self.params.genetic, committed_prefixes=self.vehicle_commits)
 
-                self.current_solution = self.solver.run(stop=MaxRuntime(self.slice_cpu_time), init=False)
+                self.current_solution = self.solver.run(stop=MaxRuntime(2), init=False)
                 best = self.get_best_committed_feasible()
                 self.convert_solution(best)
                 self.update_projected_starting_times()
@@ -430,12 +432,9 @@ class HGS:
 
         # Generate solutions from top-ranked ones
         for sol in top_solutions:
-            base_routes = [list(route) for route in sol.routes()]
-            base_routes = apply_committed_prefixes(base_routes, self.vehicle_commits)
-            num_routes = len(base_routes)
-
-            for i, client in enumerate(new_clients):
-                base_routes[i % num_routes].append(client)
+            new_routes = self.add_new_clients(sol, new_clients)
+            sol_new = Solution(self.problem_data, new_routes)
+            base_routes = [list(route) for route in sol_new.routes()]
 
             try:
                 seeded_solutions.append(Solution(self.problem_data, base_routes))
@@ -443,7 +442,7 @@ class HGS:
                 continue
 
         # Generate random solutions from committed prefixes
-        total_needed = self.params.population.min_pop_size - len(seeded_solutions)
+        total_needed = self.params.population.min_pop_size - len(seeded_solutions) + 20
         random_solutions = []
 
         python_rng = random.Random(self.seed)  # ensure deterministic randomness
@@ -471,6 +470,30 @@ class HGS:
                 continue
 
         return seeded_solutions + random_solutions
+
+    def add_new_clients(self, sol, new_clients: list[int]) -> Solution:
+        routes = [list(route) for route in sol.routes()]
+        # Calculate the average distance of the new clients to the route and then insert
+        for client in new_clients:
+            avg_dists = []
+            for route_id, route in enumerate(routes):
+                # Convert internal indices to request IDs
+                client_id = self.internal_to_request_id[client]
+                route_clients = [self.internal_to_request_id[j] for j in route]
+
+                # Calculate average distance
+                distances = [self.problem.distance_matrix[client_id][j_id] for j_id in route_clients]
+                avg_dist_route = sum(distances) / len(distances) if distances else float('inf')
+                avg_dists.append(avg_dist_route)
+
+            # Find the route index with the minimum average distance
+            min_idx = avg_dists.index(min(avg_dists))
+
+            rng = random.Random(self.seed)  # Create reproducible RNG
+            idx = rng.randint(len(self.vehicle_commits[min_idx]), len(routes[min_idx]))  # Pick random insert position (keeping the commits in mind)
+            routes[min_idx].insert(idx, client)
+
+        return routes
 
     def update_internal_mappings_with_new_requests(self):
         """
@@ -541,3 +564,42 @@ class HGS:
             total += dist(prev, depot_id)
 
         return total
+
+    def print_routes_with_initial_ids(self, routes):
+        new_routes = []
+        for route in routes:
+            new_route = []
+            for client in route:
+                new_route.append(self.internal_to_request_id[client])
+            new_routes.append(new_route)
+
+        for idx, route in enumerate(new_routes, start=1):
+            print(f"Route {idx}: {route}")
+
+    def print_k_best_solutions_in_population(self, k=5):
+        """
+        Prints the k best (lowest penalised cost) feasible solutions in the population,
+        displaying routes with original request IDs and their total cost (using calculate_solution_cost).
+        """
+        # Collect all feasible solutions, sort by penalised cost
+        feasible = [sol for sol in self.pop if sol.is_feasible()]
+        feasible.sort(key=lambda sol: self.cost_eval.penalised_cost(sol))
+
+        for idx, sol in enumerate(feasible[:k], start=1):
+            print(f"\nSolution {idx}:")
+            # Convert and print routes with external IDs
+            routes = [[self.internal_to_request_id[client] for client in route] for route in sol.routes()]
+            for ridx, route in enumerate(routes, start=1):
+                print(f"  Route {ridx}: {route}")
+            total_cost = self.calculate_solution_cost(sol)
+            print(f"  Total travel distance: {total_cost:.2f}")
+            print(f"  Penalised cost: {self.cost_eval.penalised_cost(sol):.2f}")
+
+    def route_cost(self, route):
+        if not route:
+            return 0
+        cost = self.problem.distance_matrix[0][route[0]]
+        for i in range(len(route) - 1):
+            cost += self.problem.distance_matrix[route[i]][route[i + 1]]
+        cost += self.problem.distance_matrix[route[-1]][0]
+        return cost

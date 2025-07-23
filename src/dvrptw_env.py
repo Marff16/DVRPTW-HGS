@@ -77,8 +77,8 @@ class DVRPTW_Env:
         plt.scatter(x_coord_req, y_coord_req, color='darkgreen', marker='o', s=20, label='Customers')
 
         # In case you want to see the ids of the requests
-        # for x, y, label in zip(x_coord_req, y_coord_req, labels_req):
-        #     plt.text(x + 0.5, y + 0.5, label, fontsize=9)
+        for x, y, label in zip(x_coord_req, y_coord_req, labels_req):
+            plt.text(x + 0.5, y + 0.5, label, fontsize=9)
 
         # Plot depot
         depot_x = self.problem.depot.customer.x
