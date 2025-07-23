@@ -79,3 +79,4 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
 
             if is_new_best(sol):
                 self._best = sol
+

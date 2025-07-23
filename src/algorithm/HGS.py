@@ -122,6 +122,7 @@ class HGS:
 
             self.current_solution = self.solver.run(stop=MaxRuntime(10), init=True)
             self.convert_solution(self.current_solution.best)
+
             self.update_projected_starting_times()
             self.request_storage.clear()
             return vehicle_actions
@@ -134,8 +135,6 @@ class HGS:
                 # Update all Genetic Algorithm Attributes based on the new requests (population, neighbours and so on)
                 self.rebuild_with_updated_problem_data()
                 self.update_internal_mappings_with_new_requests()
-
-                # Save the best feasible Solutions
 
                 # First we need to figure out how many we want to get depending on the amount of feasible solutions
                 num_top_feasible = self.get_num_top_solutions()
@@ -502,3 +501,43 @@ class HGS:
         self.pop.clear()
         for sol in survivors:
             self.pop.add(sol, self.cost_eval)
+
+    def calculate_solution_cost(self, sol: Solution) -> float:
+        """
+        Total raw travel distance of `sol` using *your* problem distance matrix.
+        Depot is assumed to be node 0 (start & end for every route).
+
+        Parameters
+        ----------
+        sol : Solution
+            PyVRP solution with internal client IDs (1..n).
+
+        Returns
+        -------
+        float
+            Sum over all routes: 0 -> clients... -> 0.
+        """
+        depot_id = 0  # user requirement
+
+        # Internal (PyVRP) -> external (problem request) ID mapping.
+        # Assumes `self.problem.requests` is already in deterministic order.
+        request_ids = list(self.problem.requests.keys())
+
+        dm = self.problem.distance_matrix
+
+        def dist(a: int, b: int) -> float:
+            return dm[a][b]
+
+
+        total = 0.0
+        for route in sol.routes():
+            prev = depot_id
+            # visit each internal client in the PyVRP Route
+            for internal_client in route:
+                req_id = self.internal_to_request_id[internal_client]
+                total += dist(prev, req_id)
+                prev = req_id
+            # return to depot
+            total += dist(prev, depot_id)
+
+        return total
