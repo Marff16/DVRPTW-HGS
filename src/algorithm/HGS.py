@@ -1,5 +1,6 @@
 import copy
 import random
+import math
 
 from pyvrp._pyvrp import ProblemData, RandomNumberGenerator, Solution
 from pyvrp.Population import Population
@@ -119,7 +120,7 @@ class HGS:
                 self.problem_data, self.pm, self.rng, self.pop, self.ls, self.crossover,
                 init, self.params.genetic, committed_prefixes={})
 
-            self.current_solution = self.solver.run(stop=MaxRuntime(self.slice_cpu_time), init=True)
+            self.current_solution = self.solver.run(stop=MaxRuntime(10), init=True)
             self.convert_solution(self.current_solution.best)
             self.update_projected_starting_times()
             self.request_storage.clear()
@@ -134,13 +135,16 @@ class HGS:
                 self.rebuild_with_updated_problem_data()
                 self.update_internal_mappings_with_new_requests()
 
-                # Save the best n Solutions
+                # Save the best feasible Solutions
 
-                top_n_solutions = self.get_top_solutions(5)
+                # First we need to figure out how many we want to get depending on the amount of feasible solutions
+                num_top_feasible = self.get_num_top_solutions()
+
+                top_feasible_solutions = self.get_top_solutions(num_top_feasible)
 
                 new_clients = [self.request_id_to_internal[req_id] for req_id, _ in self.request_storage]
                 self.remove_stale_solutions(new_clients)
-                new_solutions = self.generate_new_solutions(new_clients, top_solutions=top_n_solutions)
+                new_solutions = self.generate_new_solutions(new_clients, top_solutions=top_feasible_solutions)
                 for sol in new_solutions:
                     self.pop.add(sol, self.cost_eval)
 
@@ -152,11 +156,21 @@ class HGS:
                     new_solutions, self.params.genetic, committed_prefixes=self.vehicle_commits)
 
                 self.current_solution = self.solver.run(stop=MaxRuntime(self.slice_cpu_time), init=False)
-                self.convert_solution(self.current_solution.best)
+                best = self.get_best_committed_feasible()
+                self.convert_solution(best)
                 self.update_projected_starting_times()
                 self.request_storage.clear()
 
         return vehicle_actions
+
+    def get_num_top_solutions(self):
+        # Tunable knobs
+        ELITE_FRAC = 0.25  # take ~25% of feasible
+        MIN_ELITES = 3  # but never take fewer than 3 (if available)
+        MAX_ELITES = 15  # and never take more than 15
+
+        num_top_feasible = max(MIN_ELITES, min(MAX_ELITES, math.ceil(self.pop.num_feasible() * ELITE_FRAC)))
+        return num_top_feasible
 
     def convert_solution(self, solution: Solution):
         """
@@ -294,15 +308,115 @@ class HGS:
                 if signature in seen_signatures:
                     continue  # skip duplicates
                 seen_signatures.add(signature)
-                committed_feasible.append(Solution(self.problem_data, reordered))
+
+                # Prevent empty routes because Solution.cpp doesn't accept them within solutions
+                routes_no_empty = [route for route in reordered if route]
+                solution = Solution(self.problem_data, routes_no_empty)
+                committed_feasible.append(solution)
 
             if len(committed_feasible) == n:
                 break
 
         return committed_feasible
 
-    def generate_new_solutions(
-            self, new_clients: list[int], top_solutions: list[Solution], num_random: int = 10) -> list[Solution]:
+    def get_best_committed_feasible(self) -> Solution:
+        """
+        Returns the best-cost feasible solution that respects the committed route
+        prefixes in self.vehicle_commits.  A solution respects the commits
+        iff, for every vehicle i, the first len(prefix_i) clients of route i
+        exactly match prefix_i (order matters).
+
+        Search strategy:
+        1. Scan population (and current GA best) for solutions already satisfying
+           the prefixes. Keep the feasible one with minimum penalised cost.
+        2. If none found, repair candidates by forcing the prefixes (prepend the
+           committed clients and drop later duplicates) and re-build a Solution.
+           Keep the feasible one with minimum penalised cost.
+        3. Fallback: return self.current_solution.best (may violate prefixes).
+
+        This function is read-only w.r.t. the Population: it does not mutate the
+        stored individuals.
+        """
+        # Quick exit if no commits at all: just return GA's best.
+        if not any(self.vehicle_commits.values()):
+            return self.current_solution.best
+
+        num_veh = self.problem_data.num_vehicles
+
+        def _route_to_list(route_obj) -> list[int]:
+            # Robustly convert a PyVRP Route to a Python list of client ints.
+            # Works even if route_obj is already a list.
+            if isinstance(route_obj, list):
+                return route_obj
+            return [c for c in route_obj]
+
+        def _routes_start_with_prefix(sol: Solution, commits: dict[int, list[int]]) -> bool:
+            if type(sol) is not Solution:
+                sol = sol.solution
+            routes = sol.routes()
+            # Make sure we have at least num_veh; PyVRP solutions normally do.
+            for vid in range(num_veh):
+                prefix = commits.get(vid, [])
+                if not prefix:
+                    continue
+                if vid >= len(routes):
+                    return False  # missing route
+                r_list = _route_to_list(routes[vid])
+                if len(r_list) < len(prefix):
+                    return False
+                if r_list[:len(prefix)] != prefix:
+                    return False
+            return True
+
+        def _clone_routes(sol: Solution) -> list[list[int]]:
+            if type(sol) is not Solution:
+                sol = sol.solution
+            return [_route_to_list(r) for r in sol.routes()]
+
+        # Assemble candidate pool: population + GA best (avoid duplicate add if object id matches).
+        candidates = list(self.pop._feas)
+        ga_best = self.current_solution.best
+        if isinstance(ga_best, Solution) and all(ga_best is not cand for cand in candidates):
+            candidates.append(ga_best)
+
+        # Pass 1: look for already-good committed solutions.
+        best_sol = None
+        best_cost = float("inf")
+        for sol in candidates:
+            if _routes_start_with_prefix(sol, self.vehicle_commits):
+                cost = self.cost_eval.penalised_cost(sol)
+                if cost < best_cost:
+                    best_cost = cost
+                    best_sol = sol
+
+        if best_sol is not None:
+            return best_sol
+
+        # Pass 2: try repairing by forcing prefixes.
+        repaired_best = None
+        repaired_best_cost = float("inf")
+        for sol in candidates:
+            try:
+                routes = _clone_routes(sol)
+                routes = apply_committed_prefixes(routes, self.vehicle_commits)
+                repaired = Solution(self.problem_data, routes)
+            except RuntimeError:
+                # Invalid construction (capacity, index, etc.) -> skip
+                continue
+
+            if repaired.is_feasible():
+                cost = self.cost_eval.penalised_cost(repaired)
+                if cost < repaired_best_cost:
+                    repaired_best_cost = cost
+                    repaired_best = repaired
+
+        if repaired_best is not None:
+            return repaired_best
+
+        # Nothing feasible that respects commits; fallback to GA's best.
+        return self.current_solution.best
+
+    def generate_new_solutions(self, new_clients: list[int], top_solutions: list[Solution]) -> list[Solution]:
         """
         Generates new solution candidates:
           - Clones of top-ranked solutions with new clients injected arbitrarily.
@@ -330,12 +444,12 @@ class HGS:
                 continue
 
         # Generate random solutions from committed prefixes
-        total_needed = max(self.params.population.min_pop_size - len(seeded_solutions), num_random)
+        total_needed = self.params.population.min_pop_size - len(seeded_solutions)
         random_solutions = []
 
         python_rng = random.Random(self.seed)  # ensure deterministic randomness
 
-        for _ in range(total_needed):
+        while len(random_solutions) < total_needed:
             try:
                 # Start each route with committed prefix
                 base_routes = [list(self.vehicle_commits.get(i, []))
