@@ -45,7 +45,7 @@ def apply_committed_prefixes(routes: list[list[int]], commits: dict[int, list[in
     Prepends committed prefixes to given route list in-place.
 
     @param routes Current route solution
-    @param commits Dictionary of {vehicle_idx: committed_client_ids}
+    @param commits Dictionary of {vehicle_idx: committed_request_ids}
     @return Updated routes with commits applied
     """
     return [commits.get(i, []) + [c for c in route if c not in commits.get(i, [])]
@@ -120,6 +120,7 @@ class HGS:
                 self.problem_data, self.pm, self.rng, self.pop, self.ls, self.crossover,
                 init, self.params.genetic, committed_prefixes={})
 
+            self.update_mappings()
             self.current_solution = self.solver.run(stop=MaxRuntime(2), init=True)
             self.convert_solution(self.current_solution.best)
 
@@ -134,17 +135,15 @@ class HGS:
             if self.request_storage:
                 # Update all Genetic Algorithm Attributes based on the new requests (population, neighbours and so on)
                 self.rebuild_with_updated_problem_data()
-                self.update_internal_mappings_with_new_requests()
 
                 # First we need to figure out how many we want to get depending on the amount of feasible solutions
                 num_top_feasible = self.get_num_top_solutions()
 
                 top_feasible_solutions = self.get_top_solutions(num_top_feasible)
 
-                new_clients = [self.request_id_to_internal[req_id] for req_id, _ in self.request_storage]
-                self.remove_stale_solutions(new_clients)
+                new_requests = [req_id for req_id, _ in self.request_storage]
 
-                new_solutions = self.generate_new_solutions(new_clients, top_solutions=top_feasible_solutions)
+                new_solutions = self.generate_new_solutions(new_requests, top_solutions=top_feasible_solutions)
                 for sol in new_solutions:
                     self.pop.add(sol, self.cost_eval)
 
@@ -157,8 +156,8 @@ class HGS:
                     new_solutions, self.params.genetic, committed_prefixes=self.vehicle_commits)
 
                 self.current_solution = self.solver.run(stop=MaxRuntime(2), init=False)
-                best = self.get_best_committed_feasible()
-                self.convert_solution(best)
+                self.convert_solution(self.current_solution.best)
+
                 self.update_projected_starting_times()
                 self.request_storage.clear()
 
@@ -175,36 +174,29 @@ class HGS:
 
     def convert_solution(self, solution: Solution):
         """
-        Converts internal PyVRP client IDs to original request IDs and stores converted routes.
+        Converts internal PyVRP request IDs to original request IDs and stores converted routes.
 
         @param solution A Solution object returned from PyVRP
         """
-        request_ids = list(self.problem.requests.keys())
-        self.internal_to_request_id = {
-            internal_id + 1: request_id
-            for internal_id, request_id in enumerate(request_ids)
-        }
-        self.request_id_to_internal = {v: k for k, v in self.internal_to_request_id.items()}
         self.converted_routes = []
-
         for route in solution.routes():
-            converted = [self.internal_to_request_id[client] for client in route]
+            converted = [self.internal_to_request_id[request] for request in route]
             self.converted_routes.append(converted)
 
     def update_projected_starting_times(self):
         """
-        Estimates projected service start times for each client.
+        Estimates projected service start times for each request.
         """
         data = self.problem
         for route in self.converted_routes:
             time = 0
             prev = data.depot.id
-            for client in route:
-                time += data.distance_matrix[prev][client]
-                time = max(time, data.requests[client].time_window_start)
-                self.projected_arrival_times[client] = time
-                time += data.requests[client].service_time
-                prev = client
+            for request in route:
+                time += data.distance_matrix[prev][request]
+                time = max(time, data.requests[request].time_window_start)
+                self.projected_arrival_times[request] = time
+                time += data.requests[request].service_time
+                prev = request
 
     def commit_nodes(self):
         """
@@ -320,124 +312,33 @@ class HGS:
 
         return committed_feasible
 
-    def get_best_committed_feasible(self) -> Solution:
-        """
-        Returns the best-cost feasible solution that respects the committed route
-        prefixes in self.vehicle_commits.  A solution respects the commits
-        iff, for every vehicle i, the first len(prefix_i) clients of route i
-        exactly match prefix_i (order matters).
-
-        Search strategy:
-        1. Scan population (and current GA best) for solutions already satisfying
-           the prefixes. Keep the feasible one with minimum penalised cost.
-        2. If none found, repair candidates by forcing the prefixes (prepend the
-           committed clients and drop later duplicates) and re-build a Solution.
-           Keep the feasible one with minimum penalised cost.
-        3. Fallback: return self.current_solution.best (may violate prefixes).
-
-        This function is read-only w.r.t. the Population: it does not mutate the
-        stored individuals.
-        """
-        # Quick exit if no commits at all: just return GA's best.
-        if not any(self.vehicle_commits.values()):
-            return self.current_solution.best
-
-        num_veh = self.problem_data.num_vehicles
-
-        def _route_to_list(route_obj) -> list[int]:
-            # Robustly convert a PyVRP Route to a Python list of client ints.
-            # Works even if route_obj is already a list.
-            if isinstance(route_obj, list):
-                return route_obj
-            return [c for c in route_obj]
-
-        def _routes_start_with_prefix(sol: Solution, commits: dict[int, list[int]]) -> bool:
-            if type(sol) is not Solution:
-                sol = sol.solution
-            routes = sol.routes()
-            # Make sure we have at least num_veh; PyVRP solutions normally do.
-            for vid in range(num_veh):
-                prefix = commits.get(vid, [])
-                if not prefix:
-                    continue
-                if vid >= len(routes):
-                    return False  # missing route
-                r_list = _route_to_list(routes[vid])
-                if len(r_list) < len(prefix):
-                    return False
-                if r_list[:len(prefix)] != prefix:
-                    return False
-            return True
-
-        def _clone_routes(sol: Solution) -> list[list[int]]:
-            if type(sol) is not Solution:
-                sol = sol.solution
-            return [_route_to_list(r) for r in sol.routes()]
-
-        # Assemble candidate pool: population + GA best (avoid duplicate add if object id matches).
-        candidates = list(self.pop._feas)
-        ga_best = self.current_solution.best
-        if isinstance(ga_best, Solution) and all(ga_best is not cand for cand in candidates):
-            candidates.append(ga_best)
-
-        # Pass 1: look for already-good committed solutions.
-        best_sol = None
-        best_cost = float("inf")
-        for sol in candidates:
-            if _routes_start_with_prefix(sol, self.vehicle_commits):
-                cost = self.cost_eval.penalised_cost(sol)
-                if cost < best_cost:
-                    best_cost = cost
-                    best_sol = sol
-
-        if best_sol is not None:
-            return best_sol
-
-        # Pass 2: try repairing by forcing prefixes.
-        repaired_best = None
-        repaired_best_cost = float("inf")
-        for sol in candidates:
-            try:
-                routes = _clone_routes(sol)
-                routes = apply_committed_prefixes(routes, self.vehicle_commits)
-                repaired = Solution(self.problem_data, routes)
-            except RuntimeError:
-                # Invalid construction (capacity, index, etc.) -> skip
-                continue
-
-            if repaired.is_feasible():
-                cost = self.cost_eval.penalised_cost(repaired)
-                if cost < repaired_best_cost:
-                    repaired_best_cost = cost
-                    repaired_best = repaired
-
-        if repaired_best is not None:
-            return repaired_best
-
-        # Nothing feasible that respects commits; fallback to GA's best.
-        return self.current_solution.best
-
-    def generate_new_solutions(self, new_clients: list[int], top_solutions: list[Solution]) -> list[Solution]:
+    def generate_new_solutions(self, new_requests: list[int], top_solutions: list[Solution]) -> list[Solution]:
         """
         Generates new solution candidates:
-          - Clones of top-ranked solutions with new clients injected arbitrarily.
-          - Random solutions based on committed prefixes, with remaining clients distributed randomly.
+          - Clones of top-ranked solutions with new requests injected arbitrarily.
+          - Random solutions based on committed prefixes, with remaining requests distributed randomly.
 
-        @param new_clients Internal client IDs to add
+        @param new_requests Internal request IDs to add
         @param top_solutions List of top existing solutions to base new ones on
         @param num_random Number of random solutions to generate
         @return List of new Solution instances
         """
         seeded_solutions = []
-
+        seeded_solution_routes = []
         # Generate solutions from top-ranked ones
         for sol in top_solutions:
-            new_routes = self.add_new_clients(sol, new_clients)
-            sol_new = Solution(self.problem_data, new_routes)
-            base_routes = [list(route) for route in sol_new.routes()]
+            routes = self.get_routes_with_original_ids(sol.routes())
+            new_routes = self.add_new_requests(routes, new_requests)
+            seeded_solution_routes.append(new_routes)
+            # Now we update the dict between request_id from our original problem and the PyVRP Problem instance
 
+        # Update the mapping before generating the new solutions
+        self.update_mappings()
+
+        for solution_routes in seeded_solution_routes:
             try:
-                seeded_solutions.append(Solution(self.problem_data, base_routes))
+                pyvrp_routes = self.get_routes_with_pyvrp_ids(solution_routes)
+                seeded_solutions.append(Solution(self.problem_data, pyvrp_routes))
             except RuntimeError:
                 continue
 
@@ -453,17 +354,17 @@ class HGS:
                 base_routes = [list(self.vehicle_commits.get(i, []))
                                for i in range(self.problem_data.num_vehicles)]
 
-                # Determine clients not yet committed
-                committed = {client for prefix in self.vehicle_commits.values() for client in prefix}
-                all_clients = set(range(1, self.problem_data.num_clients + 1))
-                unassigned_clients = list(all_clients - committed)
+                # Determine requests not yet committed
+                committed = {request for prefix in self.vehicle_commits.values() for request in prefix}
+                all_requests = set(range(1, self.problem_data.num_clients + 1))
+                unassigned_requests = list(all_requests - committed)
 
-                python_rng.shuffle(unassigned_clients)
+                python_rng.shuffle(unassigned_requests)
 
                 # Distribute randomly across routes
-                for client in unassigned_clients:
+                for request in unassigned_requests:
                     vehicle = python_rng.randint(0, self.problem_data.num_vehicles - 1)
-                    base_routes[vehicle].append(client)
+                    base_routes[vehicle].append(request)
 
                 random_solutions.append(Solution(self.problem_data, base_routes))
             except RuntimeError:
@@ -471,18 +372,17 @@ class HGS:
 
         return seeded_solutions + random_solutions
 
-    def add_new_clients(self, sol, new_clients: list[int]) -> Solution:
-        routes = [list(route) for route in sol.routes()]
-        # Calculate the average distance of the new clients to the route and then insert
-        for client in new_clients:
+    def add_new_requests(self, routes, new_requests: list[int]) -> Solution:
+        # Calculate the average distance of the new requests to the route and then insert
+        routes_tmp = copy.deepcopy(routes)
+        for request_id in new_requests:
             avg_dists = []
-            for route_id, route in enumerate(routes):
-                # Convert internal indices to request IDs
-                client_id = self.internal_to_request_id[client]
-                route_clients = [self.internal_to_request_id[j] for j in route]
+            for route_id, route in enumerate(routes_tmp):
+                # get route requests
+                route_requests = [j for j in route]
 
                 # Calculate average distance
-                distances = [self.problem.distance_matrix[client_id][j_id] for j_id in route_clients]
+                distances = [self.problem.distance_matrix[request_id][j_id] for j_id in route_requests]
                 avg_dist_route = sum(distances) / len(distances) if distances else float('inf')
                 avg_dists.append(avg_dist_route)
 
@@ -490,42 +390,26 @@ class HGS:
             min_idx = avg_dists.index(min(avg_dists))
 
             rng = random.Random(self.seed)  # Create reproducible RNG
-            idx = rng.randint(len(self.vehicle_commits[min_idx]), len(routes[min_idx]))  # Pick random insert position (keeping the commits in mind)
-            routes[min_idx].insert(idx, client)
+            idx = rng.randint(len(self.vehicle_commits[min_idx]), len(routes_tmp[min_idx]))  # Pick random insert position (keeping the commits in mind)
+            routes_tmp[min_idx].insert(idx, request_id)
 
-        return routes
+        return routes_tmp
 
-    def update_internal_mappings_with_new_requests(self):
+    def update_mappings(self):
         """
-        Updates internal<->external ID mappings to include newly revealed requests
-        from request_storage. Ensures all clients are mapped correctly before usage.
+        Rebuilds the internal<->external ID mappings from scratch
+        using all current requests in self.problem.requests.
         """
-        max_internal = max(self.internal_to_request_id.keys(), default=0)
-        offset = max_internal + 1
+        self.request_id_to_internal = {0:0}
+        self.internal_to_request_id = {0:0}
 
-        for idx, (req_id, _) in enumerate(self.request_storage, start=offset):
-            if req_id not in self.request_id_to_internal:
-                internal_id = idx
-                self.request_id_to_internal[req_id] = internal_id
-                self.internal_to_request_id[internal_id] = req_id
+        # Use enumerate to assign contiguous internal IDs (0, 1, 2, ...)
+        for internal_id, req_id in enumerate(self.problem.requests.keys()):
 
-    def remove_stale_solutions(self, new_clients: list[int]):
-        """
-        Removes from the population all solutions that do not serve any of the new clients.
+            self.request_id_to_internal[req_id] = internal_id+1
+            self.internal_to_request_id[internal_id+1] = req_id
 
-        @param new_clients List of internal client IDs revealed this slice
-        """
-        survivors = []
-        for sol in list(self.pop):
-            all_clients = {client for route in sol.routes() for client in route}
-            if any(client in all_clients for client in new_clients):
-                survivors.append(sol)
-
-        self.pop.clear()
-        for sol in survivors:
-            self.pop.add(sol, self.cost_eval)
-
-    def calculate_solution_cost(self, sol: Solution) -> float:
+    def get_solution_cost(self, sol: Solution) -> float:
         """
         Total raw travel distance of `sol` using *your* problem distance matrix.
         Depot is assumed to be node 0 (start & end for every route).
@@ -533,12 +417,12 @@ class HGS:
         Parameters
         ----------
         sol : Solution
-            PyVRP solution with internal client IDs (1..n).
+            PyVRP solution with internal request IDs (1..n).
 
         Returns
         -------
         float
-            Sum over all routes: 0 -> clients... -> 0.
+            Sum over all routes: 0 -> requests... -> 0.
         """
         depot_id = 0  # user requirement
 
@@ -555,9 +439,9 @@ class HGS:
         total = 0.0
         for route in sol.routes():
             prev = depot_id
-            # visit each internal client in the PyVRP Route
-            for internal_client in route:
-                req_id = self.internal_to_request_id[internal_client]
+            # visit each internal request in the PyVRP Route
+            for internal_request in route:
+                req_id = self.internal_to_request_id[internal_request]
                 total += dist(prev, req_id)
                 prev = req_id
             # return to depot
@@ -565,16 +449,35 @@ class HGS:
 
         return total
 
-    def print_routes_with_initial_ids(self, routes):
+    def print_routes_with_original_ids(self, routes):
         new_routes = []
         for route in routes:
             new_route = []
-            for client in route:
-                new_route.append(self.internal_to_request_id[client])
+            for request in route:
+                new_route.append(self.internal_to_request_id[request])
             new_routes.append(new_route)
 
         for idx, route in enumerate(new_routes, start=1):
             print(f"Route {idx}: {route}")
+
+    def get_routes_with_original_ids(self, routes):
+        new_routes = []
+        for route in routes:
+            new_route = []
+            for request in route:
+                new_route.append(self.internal_to_request_id[request])
+            new_routes.append(new_route)
+
+        return new_routes
+
+    def get_routes_with_pyvrp_ids(self, routes):
+        new_routes = []
+        for route in routes:
+            new_route = []
+            for request in route:
+                new_route.append(self.request_id_to_internal[request])
+            new_routes.append(new_route)
+        return new_routes
 
     def print_k_best_solutions_in_population(self, k=5):
         """
@@ -588,7 +491,7 @@ class HGS:
         for idx, sol in enumerate(feasible[:k], start=1):
             print(f"\nSolution {idx}:")
             # Convert and print routes with external IDs
-            routes = [[self.internal_to_request_id[client] for client in route] for route in sol.routes()]
+            routes = [[self.internal_to_request_id[request] for request in route] for route in sol.routes()]
             for ridx, route in enumerate(routes, start=1):
                 print(f"  Route {ridx}: {route}")
             total_cost = self.calculate_solution_cost(sol)
