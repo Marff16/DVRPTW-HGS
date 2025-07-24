@@ -3,6 +3,7 @@ import random
 import math
 
 from pyvrp._pyvrp import ProblemData, RandomNumberGenerator, Solution
+from src.problem.vehicle import Status
 from pyvrp.Population import Population
 from pyvrp.PenaltyManager import PenaltyManager
 from pyvrp.search import LocalSearch, compute_neighbours
@@ -91,7 +92,10 @@ class HGS:
 
         self.projected_arrival_times = {req_id: float("inf") for req_id in problem.requests}
         self.committed_requests = set()
-        self.vehicle_commits = {}
+        self.vehicle_commits_pyvrp = {vidx: [] for vidx in self.problem.vehicles}
+        self.vehicle_commits_org = {vidx: [] for vidx in self.problem.vehicles}
+
+        self.vehicle_done_requests = {vid: [] for vid in self.problem.vehicles}
 
         self.request_storage = []
         self.current_solution = None
@@ -108,7 +112,8 @@ class HGS:
         problem, new_requests, current_time = self.get_relevant_info(obs)
         self.problem.requests = dict(sorted(self.problem.requests.items()))
         self.request_storage.extend(new_requests.items())
-        vehicle_actions = {vid: None for vid in problem.vehicles}
+
+        vehicle_actions = {vidx: None for vidx in self.problem.vehicles}
 
         if current_time == 0:
             init = [Solution.make_random(self.problem_data, self.rng)
@@ -120,13 +125,15 @@ class HGS:
                 self.problem_data, self.pm, self.rng, self.pop, self.ls, self.crossover,
                 init, self.params.genetic, committed_prefixes={})
 
-            self.update_mappings()
+            self.update_mappings(convert_ids=False)
             self.current_solution = self.solver.run(stop=MaxRuntime(2), init=True)
-            self.convert_solution(self.current_solution.best)
+            self.store_routes(self.current_solution.best)
+
+            # Return how much time we spend at each node within a solution before the time window ends
+            solution_tightness = self.calculate_tightness(self.current_solution.best)
 
             self.update_projected_starting_times()
             self.request_storage.clear()
-            return vehicle_actions
 
         if current_time >= self.current_time_slice[1]:
             self.update_time_slice()
@@ -139,56 +146,146 @@ class HGS:
                 # First we need to figure out how many we want to get depending on the amount of feasible solutions
                 num_top_feasible = self.get_num_top_solutions()
 
+                # It can happen that there are no routes that have common nodes
                 top_feasible_solutions = self.get_top_solutions(num_top_feasible)
+
+                # Clear the old population -> after get_top because we use the old population within the function above
+                self.pop.clear()
 
                 new_requests = [req_id for req_id, _ in self.request_storage]
 
+                # Within this function we also update the mappings of ids
                 new_solutions = self.generate_new_solutions(new_requests, top_solutions=top_feasible_solutions)
                 for sol in new_solutions:
                     self.pop.add(sol, self.cost_eval)
 
-                # If there are too many solutions in the population remove the worst ones
-                while len(self.pop) > self.params.population.max_pop_size:
-                    self.pop.remove_worst()
 
                 self.solver = GeneticAlgorithmAdapted(
                     self.problem_data, self.pm, self.rng, self.pop, self.ls, self.crossover,
-                    new_solutions, self.params.genetic, committed_prefixes=self.vehicle_commits)
+                    new_solutions, self.params.genetic, committed_prefixes=self.vehicle_commits_pyvrp)
 
                 self.current_solution = self.solver.run(stop=MaxRuntime(2), init=False)
-                self.convert_solution(self.current_solution.best)
+                self.adapt_routes(self.current_solution.best)
 
                 self.update_projected_starting_times()
                 self.request_storage.clear()
 
+        # Get the actions
+        vehicle_actions = self.extract_vehicle_actions()
         return vehicle_actions
 
+    def extract_vehicle_actions(self):
+        """
+        Extracts the first unfinished request (action) for each vehicle that is currently IDLE.
+
+        For each vehicle, this method cuts its current route at the first node
+        that is not present in vehicle_done_requests, and returns the first unfinished request.
+        For vehicles that are not IDLE, None is returned.
+
+        @return dict: Mapping from vehicle index to the first unfinished request (node ID), or None.
+        """
+
+        def cut_route_at_first_uncommon(current_route, done_requests):
+            """
+            Cuts the current_route at the first node not in done_requests.
+            Returns the first unfinished node, or None if all nodes are done.
+            """
+            done_set = set(done_requests)
+            for node in current_route:
+                if node not in done_set:
+                    return node  # The first unfinished node
+            return None  # All nodes finished
+
+        vehicle_actions = {vidx: None for vidx in self.problem.vehicles}
+        for vidx, routes in self.current_routes.items():
+            vehicle = self.problem.vehicles[vidx]
+            if vehicle.current_status == Status.IDLE:
+                done_requests = self.vehicle_done_requests[vidx]
+                next_action = cut_route_at_first_uncommon(routes, done_requests)
+                vehicle_actions[vidx] = next_action
+                done_requests.append(next_action)
+            else:
+                pass
+        return vehicle_actions
+
+    def calculate_tightness(self, solution: Solution):
+        routes = self.pyvrp_solution_to_org_routes(solution)
+        solution_tightness = {route_id: [] for route_id in routes.keys()}
+        data = self.problem
+
+        for route_id, route in routes.items():
+            route_tightness = []
+            time = 0
+            prev = data.depot.id
+            for req_id in route:
+                time += data.distance_matrix[prev][req_id]
+                # This could make sense either here or behind the max function
+                route_tightness.append((req_id, round(data.requests[req_id].time_window_end - time, 2)))
+                time = max(time, data.requests[req_id].time_window_start)
+                time += data.requests[req_id].service_time
+                prev = req_id
+            solution_tightness[route_id] = route_tightness
+        return solution_tightness
+
     def get_num_top_solutions(self):
-        # Tunable knobs
+        """
+        Returns the number of top solutions to consider.
+        If there are fewer than MIN_ELITES feasible solutions, returns that number instead.
+        Otherwise, applies the elite fraction and min/max bounds.
+        """
         ELITE_FRAC = 0.25  # take ~25% of feasible
         MIN_ELITES = 3  # but never take fewer than 3 (if available)
         MAX_ELITES = 15  # and never take more than 15
 
-        num_top_feasible = max(MIN_ELITES, min(MAX_ELITES, math.ceil(self.pop.num_feasible() * ELITE_FRAC)))
+        n = self.pop.num_feasible()
+        if n < MIN_ELITES:
+            return n  # If there are fewer than MIN_ELITES, return actual count
+
+        num_top_feasible = max(MIN_ELITES, min(MAX_ELITES, math.ceil(n * ELITE_FRAC)))
         return num_top_feasible
 
-    def convert_solution(self, solution: Solution):
+    def store_routes(self, solution: Solution):
         """
         Converts internal PyVRP request IDs to original request IDs and stores converted routes.
 
         @param solution A Solution object returned from PyVRP
         """
-        self.converted_routes = []
-        for route in solution.routes():
-            converted = [self.internal_to_request_id[request] for request in route]
-            self.converted_routes.append(converted)
+        routes = solution.routes()
+        self.current_routes = {}
+
+        vehicle_keys = list(self.vehicle_commits_org.keys())
+
+        for i, route in enumerate(routes):
+            if i < len(vehicle_keys):
+                vidx = vehicle_keys[i]
+                converted = [self.internal_to_request_id[request] for request in route]
+                self.current_routes[vidx] = converted
+
+    def adapt_routes(self, solution: Solution):
+        """
+        Adapts the self.current_routes attribute using the new solution but keeping the committed nodes in order
+
+        @param solution A Solution object returned from PyVRP
+        """
+        solution_routes = self.pyvrp_solution_to_org_routes(solution)
+
+        for new_route in solution_routes.values():
+            for vidx, committed_route in self.vehicle_commits_org.items():
+                # Check whether committed route is within the new_route
+                if new_route[:len(committed_route)] == committed_route:
+                    self.current_routes[vidx] = new_route
+                    break
+            else:
+                raise ValueError(
+                    f"[WARNING]: There is a mismatch in the solution: {new_route} violates the commit condition!")
+
 
     def update_projected_starting_times(self):
         """
         Estimates projected service start times for each request.
         """
         data = self.problem
-        for route in self.converted_routes:
+        for route in self.current_routes.values():
             time = 0
             prev = data.depot.id
             for request in route:
@@ -214,15 +311,15 @@ class HGS:
             if req_id not in self.committed_requests
         ]
 
-        self.vehicle_commits = {}
-        for vidx, route in enumerate(self.converted_routes):
+        for vidx, route in self.current_routes.items():
             committed = []
             for req_id in route:
                 if req_id in self.committed_requests:
-                    committed.append(self.request_id_to_internal[req_id])
+                    committed.append(req_id)
                 else:
                     break
-            self.vehicle_commits[vidx] = committed
+            self.vehicle_commits_pyvrp[vidx] = [self.request_id_to_internal[req_id] for req_id in committed]
+            self.vehicle_commits_org[vidx] = committed
 
     def update_time_slice(self):
         """
@@ -276,7 +373,7 @@ class HGS:
             return tuple(sorted(tuple(route) for route in routes))
 
         feasible = [copy.deepcopy(sol) for sol in self.pop if sol.is_feasible()]
-        feasible.sort(key=lambda sol: self.cost_eval.penalised_cost(sol))
+        feasible.sort(key=lambda sol: self.get_solution_cost(sol))
 
         committed_feasible = []
         seen_signatures = set()
@@ -285,7 +382,9 @@ class HGS:
             matched_routes = {}
             used_route_indices = set()
 
-            for vehicle_idx, prefix in self.vehicle_commits.items():
+            for vehicle_idx, prefix in self.vehicle_commits_pyvrp.items():
+                if not prefix:
+                    continue  # Skip vehicles with no committed prefix
                 for r_idx, route in enumerate(sol.routes()):
                     if r_idx in used_route_indices:
                         continue
@@ -333,7 +432,7 @@ class HGS:
             # Now we update the dict between request_id from our original problem and the PyVRP Problem instance
 
         # Update the mapping before generating the new solutions
-        self.update_mappings()
+        self.update_mappings(convert_ids=True)
 
         for solution_routes in seeded_solution_routes:
             try:
@@ -342,8 +441,8 @@ class HGS:
             except RuntimeError:
                 continue
 
-        # Generate random solutions from committed prefixes
-        total_needed = self.params.population.min_pop_size - len(seeded_solutions) + 20
+        # Generate random solutions from committed prefixes - make sure to not exceed the population max size
+        total_needed = min(max(self.params.population.min_pop_size - len(seeded_solutions), 0) + 10, self.params.population.max_pop_size)
         random_solutions = []
 
         python_rng = random.Random(self.seed)  # ensure deterministic randomness
@@ -351,11 +450,11 @@ class HGS:
         while len(random_solutions) < total_needed:
             try:
                 # Start each route with committed prefix
-                base_routes = [list(self.vehicle_commits.get(i, []))
+                base_routes = [list((self.vehicle_commits_pyvrp or {}).get(i, []))
                                for i in range(self.problem_data.num_vehicles)]
 
                 # Determine requests not yet committed
-                committed = {request for prefix in self.vehicle_commits.values() for request in prefix}
+                committed = {request for prefix in self.vehicle_commits_pyvrp.values() for request in prefix}
                 all_requests = set(range(1, self.problem_data.num_clients + 1))
                 unassigned_requests = list(all_requests - committed)
 
@@ -390,16 +489,20 @@ class HGS:
             min_idx = avg_dists.index(min(avg_dists))
 
             rng = random.Random(self.seed)  # Create reproducible RNG
-            idx = rng.randint(len(self.vehicle_commits[min_idx]), len(routes_tmp[min_idx]))  # Pick random insert position (keeping the commits in mind)
+            idx = rng.randint(len(self.vehicle_commits_pyvrp[min_idx]), len(routes_tmp[min_idx]))  # Pick random insert position (keeping the commits in mind)
             routes_tmp[min_idx].insert(idx, request_id)
 
         return routes_tmp
 
-    def update_mappings(self):
+    def update_mappings(self, convert_ids: bool = False):
         """
         Rebuilds the internal<->external ID mappings from scratch
         using all current requests in self.problem.requests.
+
+        @param convert_ids whether or not we have to convert the vehicle commits -> if this is the first update_mappings
+        we don't have those yes so it should be false
         """
+
         self.request_id_to_internal = {0:0}
         self.internal_to_request_id = {0:0}
 
@@ -409,20 +512,27 @@ class HGS:
             self.request_id_to_internal[req_id] = internal_id+1
             self.internal_to_request_id[internal_id+1] = req_id
 
+        if convert_ids:
+            self.vehicle_commits_pyvrp = {
+                vidx: [self.request_id_to_internal[req_id] for req_id in commits] if commits is not [] else []
+                for vidx, commits in self.vehicle_commits_org.items()
+            }
+
+    def org_routes_to_pyvrp_solution(self, routes: dict) -> Solution:
+        # Check that you first convert the ids of the routes to pyvrp ids
+        pyvrp_routes = self.get_routes_with_pyvrp_ids(list(routes.values()))
+        return Solution(self.problem_data, pyvrp_routes)
+
+    def pyvrp_solution_to_org_routes(self, solution: Solution) -> dict:
+        routes = solution.routes()
+        routes = self.get_routes_with_original_ids(routes)
+        return {i: list(route) for i, route in enumerate(routes)}
+
     def get_solution_cost(self, sol: Solution) -> float:
         """
-        Total raw travel distance of `sol` using *your* problem distance matrix.
-        Depot is assumed to be node 0 (start & end for every route).
+        Calculates the total cost of a solution
 
-        Parameters
-        ----------
-        sol : Solution
-            PyVRP solution with internal request IDs (1..n).
-
-        Returns
-        -------
-        float
-            Sum over all routes: 0 -> requests... -> 0.
+        @param a solution object with pyvrp ids
         """
         depot_id = 0  # user requirement
 
@@ -479,6 +589,15 @@ class HGS:
             new_routes.append(new_route)
         return new_routes
 
+    def get_route_cost(self, route):
+        if not route:
+            return 0
+        cost = self.problem.distance_matrix[0][route[0]]
+        for i in range(len(route) - 1):
+            cost += self.problem.distance_matrix[route[i]][route[i + 1]]
+        cost += self.problem.distance_matrix[route[-1]][0]
+        return cost
+
     def print_k_best_solutions_in_population(self, k=5):
         """
         Prints the k best (lowest penalised cost) feasible solutions in the population,
@@ -497,12 +616,3 @@ class HGS:
             total_cost = self.calculate_solution_cost(sol)
             print(f"  Total travel distance: {total_cost:.2f}")
             print(f"  Penalised cost: {self.cost_eval.penalised_cost(sol):.2f}")
-
-    def route_cost(self, route):
-        if not route:
-            return 0
-        cost = self.problem.distance_matrix[0][route[0]]
-        for i in range(len(route) - 1):
-            cost += self.problem.distance_matrix[route[i]][route[i + 1]]
-        cost += self.problem.distance_matrix[route[-1]][0]
-        return cost
