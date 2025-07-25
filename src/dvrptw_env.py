@@ -120,6 +120,7 @@ class DVRPTW_Env:
 
     def update_observation(self, actions):
         self.current_time += 1
+        self.current_requests = self.problem.requests
         # First check all vehicles and their status
         for vehicle in self.current_vehicles.values():
             current_vehicle_time = vehicle.timestamp_deployed + vehicle.time_waited + vehicle.time_driven + vehicle.time_served

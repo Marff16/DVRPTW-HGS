@@ -90,14 +90,15 @@ Options are:
 
     start = time.perf_counter()
 
-    while len(env.missed_requests) + len(env.finished_requests) < len(all_requests) and current_time < current_problem.max_time:
+    done = float("inf")
+    while current_time < current_problem.max_time and (not all(vehicle.is_active == False for vehicle in env.current_vehicles.values()) or current_time == 0):
         if current_time == 0:
             new_requests = current_problem.requests
         else:
             # check whether there are any new requests
             new_requests = req_revealer.get_new_requests()
             current_problem.requests.update(new_requests)
-
+            env.problem.requests.update(new_requests)
 
         obs = {"problem": current_problem, "new_requests": new_requests, "vehicle_arrival_time": {}, "vehicle_service_time": {}, "current_time": current_time, "max_time": current_problem.max_time}
 
@@ -109,6 +110,8 @@ Options are:
         current_time += 1
         req_revealer.current_time_step = current_time
 
+        if len(env.missed_requests) + len(env.finished_requests) == len(all_requests):
+            done = current_time
 
     end = time.perf_counter()
     missed_requests = env.missed_requests
@@ -117,7 +120,7 @@ Options are:
     print(f"Finished Deliveries: {len(finished_requests)}")
     print(f"Missed Deliveries: {len(missed_requests)}")
     print(f"Elapsed time: {end - start:.2f} seconds")
-    print(f"All Cargo was delivered or missed at: {current_time}/{current_problem.max_time} time steps")
+    print(f"All Cargo was delivered or missed at: {done}/{current_problem.max_time} time steps")
     total_time_travelled = sum(vehicle.time_driven for vehicle in env.current_vehicles.values())
     print(f"Complete time travelled: {round(total_time_travelled, 2)}")
     amount_vehicles_used = sum(1 for vehicle in env.current_vehicles.values() if vehicle.was_used)

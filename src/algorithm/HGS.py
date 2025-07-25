@@ -90,12 +90,16 @@ class HGS:
         self.time_slices = _split_time_interval(self.max_time, amount_slices)
         self.slice_cpu_time = t_working_day / amount_slices
 
-        self.projected_arrival_times = {req_id: float("inf") for req_id in problem.requests}
+        self.initial_capacity = problem.vehicles[0].capacity
+        # The first value is the projected arrival time and the second is the delay which means how long a vehicle wants to wait at the current location before moving on
+        self.projected_arrival_times = {req_id: (float("inf"),0) for req_id in problem.requests}
+        self.projected_arrival_times.update({0: (float(self.problem.max_time - 1), 0)})
+
         self.committed_requests = set()
         self.vehicle_commits_pyvrp = {vidx: [] for vidx in self.problem.vehicles}
         self.vehicle_commits_org = {vidx: [] for vidx in self.problem.vehicles}
 
-        self.vehicle_done_requests = {vid: [] for vid in self.problem.vehicles}
+        self.vehicle_done_requests = {vid: [0] for vid in self.problem.vehicles}
 
         self.request_storage = []
         self.current_solution = None
@@ -129,10 +133,7 @@ class HGS:
             self.current_solution = self.solver.run(stop=MaxRuntime(2), init=True)
             self.store_routes(self.current_solution.best)
 
-            # Return how much time we spend at each node within a solution before the time window ends
-            solution_tightness = self.calculate_tightness(self.current_solution.best)
-
-            self.update_projected_starting_times()
+            self.update_projected_starting_times_all_routes()
             self.request_storage.clear()
 
         if current_time >= self.current_time_slice[1]:
@@ -167,14 +168,14 @@ class HGS:
                 self.current_solution = self.solver.run(stop=MaxRuntime(2), init=False)
                 self.adapt_routes(self.current_solution.best)
 
-                self.update_projected_starting_times()
+                self.update_projected_starting_times_all_routes()
                 self.request_storage.clear()
 
         # Get the actions
-        vehicle_actions = self.extract_vehicle_actions()
+        vehicle_actions = self.extract_vehicle_actions(current_time)
         return vehicle_actions
 
-    def extract_vehicle_actions(self):
+    def extract_vehicle_actions(self, current_time):
         """
         Extracts the first unfinished request (action) for each vehicle that is currently IDLE.
 
@@ -197,34 +198,71 @@ class HGS:
             return None  # All nodes finished
 
         vehicle_actions = {vidx: None for vidx in self.problem.vehicles}
-        for vidx, routes in self.current_routes.items():
+        for vidx, route in self.current_routes.items():
             vehicle = self.problem.vehicles[vidx]
             if vehicle.current_status == Status.IDLE:
-                done_requests = self.vehicle_done_requests[vidx]
-                next_action = cut_route_at_first_uncommon(routes, done_requests)
-                vehicle_actions[vidx] = next_action
-                done_requests.append(next_action)
+                next_action = cut_route_at_first_uncommon(route, self.vehicle_done_requests[vidx])
+                if next_action is None and route == self.vehicle_done_requests[vidx][1:]:
+                    next_action = 0
+
+                # Return how much time we spend at each node within a solution before the time window ends
+                solution_tightness_of_vidx = self.calculate_tightness(self.current_solution.best)[vidx]
+                if next_action != 0:
+                    relevant_tightness = solution_tightness_of_vidx[0][[t[0] for t in solution_tightness_of_vidx[0]].index(next_action):]
+                    min_tightness = min(relevant_tightness, key=lambda x: x[1])
+
+                    # Calculate remaining capacity
+                    used_capacity = sum(self.problem.requests[item[0]].demand for item in solution_tightness_of_vidx[0])
+                    remaining_capacity = self.initial_capacity - used_capacity
+                    capacity_ratio = remaining_capacity / self.initial_capacity
+
+                    tightness_threshold = 10  # > time steps considered acceptable for delaying
+                    capacity_threshold = 0.0 # > remaining capacity considered acceptable for delaying
+
+                    # Check whether we can delay the start regarding
+                    if capacity_ratio >= capacity_threshold and min_tightness[1] >= tightness_threshold:
+                        delay = math.floor(tightness_threshold/1.5)
+
+                        # Has to be above the update of arrival times
+                        self.update_projected_starting_times_one_route(route, next_action, delay)
+
+                        old_tuple = self.projected_arrival_times[next_action]
+                        new_tuple = (old_tuple[0], delay+current_time)
+                        self.projected_arrival_times[next_action] = new_tuple
+                        pass
+
+                    else:
+                        current_starting_time = self.projected_arrival_times[next_action][1]
+                        if current_starting_time == 0:
+                            done_requests = self.vehicle_done_requests[vidx]
+                            vehicle_actions[vidx] = next_action
+                            done_requests.append(next_action)
+                        else:
+                            if current_starting_time == current_time:
+                                done_requests = self.vehicle_done_requests[vidx]
+                                vehicle_actions[vidx] = next_action
+                                done_requests.append(next_action)
+                else:
+                    done_requests = self.vehicle_done_requests[vidx]
+                    vehicle_actions[vidx] = next_action
+                    done_requests.append(next_action)
             else:
                 pass
         return vehicle_actions
 
     def calculate_tightness(self, solution: Solution):
         routes = self.pyvrp_solution_to_org_routes(solution)
-        solution_tightness = {route_id: [] for route_id in routes.keys()}
+        solution_tightness = {route_id: ([],0) for route_id in routes.keys()}
         data = self.problem
 
         for route_id, route in routes.items():
             route_tightness = []
-            time = 0
-            prev = data.depot.id
             for req_id in route:
-                time += data.distance_matrix[prev][req_id]
+                starting_time = self.projected_arrival_times[req_id][1]
+                arrival_time = self.projected_arrival_times[req_id][0]
                 # This could make sense either here or behind the max function
-                route_tightness.append((req_id, round(data.requests[req_id].time_window_end - time, 2)))
-                time = max(time, data.requests[req_id].time_window_start)
-                time += data.requests[req_id].service_time
-                prev = req_id
-            solution_tightness[route_id] = route_tightness
+                route_tightness.append((req_id, round(data.requests[req_id].time_window_end - arrival_time, 2)))
+            solution_tightness[route_id] = (route_tightness, starting_time)
         return solution_tightness
 
     def get_num_top_solutions(self):
@@ -280,20 +318,44 @@ class HGS:
                     f"[WARNING]: There is a mismatch in the solution: {new_route} violates the commit condition!")
 
 
-    def update_projected_starting_times(self):
+    def update_projected_starting_times_all_routes(self, starting_time=0):
         """
         Estimates projected service start times for each request.
         """
         data = self.problem
         for route in self.current_routes.values():
-            time = 0
+            time = starting_time
             prev = data.depot.id
             for request in route:
                 time += data.distance_matrix[prev][request]
                 time = max(time, data.requests[request].time_window_start)
-                self.projected_arrival_times[request] = time
+                self.projected_arrival_times[request] = (time,starting_time)
                 time += data.requests[request].service_time
                 prev = request
+
+    def update_projected_starting_times_one_route(self, route, node_to_delay, delay=0):
+        """
+        Estimates projected service start times for all requests in one route.
+        """
+        data = self.problem
+        after_delay = False
+        for request in route:
+            if request == node_to_delay:
+                time = self.projected_arrival_times[request][0] + delay
+                time = max(time, data.requests[request].time_window_start)
+                self.projected_arrival_times[request] = (time, 0)
+                time += data.requests[request].service_time
+                prev = request
+                after_delay = True
+                continue
+            else:
+                if after_delay:
+                    time += data.distance_matrix[prev][request]
+                    self.projected_arrival_times[request] = (time, 0)
+                    time += data.requests[request].service_time
+                    prev = request
+                # dont change the times of the routes before
+                continue
 
     def commit_nodes(self):
         """
@@ -302,7 +364,7 @@ class HGS:
         """
         slice_end = self.current_time_slice[1]
         for req_id, arrival_time in self.projected_arrival_times.items():
-            if arrival_time <= slice_end:
+            if arrival_time[0] <= slice_end:
                 self.committed_requests.add(req_id)
 
         self.request_storage = [
