@@ -311,7 +311,6 @@ class HGS:
                 raise ValueError(
                     f"[WARNING]: There is a mismatch in the solution: {new_route} violates the commit condition!")
 
-
     def update_projected_starting_times_all_routes(self, starting_time=0):
         """
         Estimates projected service start times for each request.
@@ -589,14 +588,51 @@ class HGS:
             }
 
     def org_routes_to_pyvrp_solution(self, routes: dict) -> Solution:
-        # Check that you first convert the ids of the routes to pyvrp ids
-        pyvrp_routes = self.get_routes_with_pyvrp_ids(list(routes.values()))
+        """Converts original routes dict to PyVRP Solution."""
+        vehicle_indices = list(self.vehicle_commits_pyvrp.keys())
+        pyvrp_routes = []
+
+        for vehicle_idx in vehicle_indices:
+            if vehicle_idx in routes and routes[vehicle_idx]:
+                pyvrp_routes.append([self.request_id_to_internal[req] for req in routes[vehicle_idx]])
+            else:
+                pyvrp_routes.append([])
+
+        # Remove trailing empty routes
+        while pyvrp_routes and not pyvrp_routes[-1]:
+            pyvrp_routes.pop()
+
         return Solution(self.problem_data, pyvrp_routes)
 
     def pyvrp_solution_to_org_routes(self, solution: Solution) -> dict:
-        routes = solution.routes()
-        routes = self.get_routes_with_original_ids(routes)
-        return {i: list(route) for i, route in enumerate(routes)}
+        """Converts PyVRP solution to original routes, matching by committed prefixes."""
+        pyvrp_routes = solution.routes()
+        org_routes = {}
+        used_routes = set()
+
+        # Match routes to vehicles by committed prefixes
+        for vehicle_idx, committed_pyvrp in self.vehicle_commits_pyvrp.items():
+            if not committed_pyvrp:
+                continue
+            for route_idx, route in enumerate(pyvrp_routes):
+                if route_idx not in used_routes:
+                    route_list = list(route)  # Convert Route object to list
+                    if route_list[:len(committed_pyvrp)] == committed_pyvrp:
+                        org_routes[vehicle_idx] = [self.internal_to_request_id[req] for req in route_list]
+                        used_routes.add(route_idx)
+                        break
+
+        # Assign remaining routes to vehicles without commits
+        remaining_routes = [i for i in range(len(pyvrp_routes)) if i not in used_routes]
+        vehicles_no_commits = [v for v, c in self.vehicle_commits_pyvrp.items() if not c]
+
+        for i, route_idx in enumerate(remaining_routes):
+            if i < len(vehicles_no_commits):
+                vehicle_idx = vehicles_no_commits[i]
+                route_list = list(pyvrp_routes[route_idx])  # Convert Route object to list
+                org_routes[vehicle_idx] = [self.internal_to_request_id[req] for req in route_list]
+
+        return org_routes
 
     def get_solution_cost(self, sol: Solution) -> float:
         """
