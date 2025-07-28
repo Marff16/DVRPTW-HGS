@@ -293,6 +293,7 @@ class DVRPTW_Env:
                             self.missed_requests.append(request_id)
                             request.is_active = False
                             request.is_missed = True
+                            # print(f"Request #{request.id} missed at {self.current_time}.")
 
             elif vehicle.current_status == Status.WAITING:
                 # Check if can start service
@@ -326,6 +327,7 @@ class DVRPTW_Env:
                         request = self.problem.requests[request_id]
                         request.is_active = False
                         request.is_done = True
+                        # print(f"Request #{request.id} delivered at {self.current_time}.")
 
                         # Reduce capacity
                         vehicle.capacity -= request.demand
