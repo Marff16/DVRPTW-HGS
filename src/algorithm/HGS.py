@@ -92,7 +92,10 @@ class HGS:
         self.slice_cpu_time = t_working_day / amount_slices
 
         self.initial_capacity = problem.vehicles[0].capacity
-        # The first value is the projected arrival time and the second is the delay which means until when a vehicle wants to wait at the current location before moving on
+
+        # self.projected_arrival_times[0]: the time at which we left the node before the current one
+        # self.projected_arrival_times[1]: The second is the arrival time at which we arrive at the current node
+        # self.projected_arrival_times[2]: The deployment time -> when we leave the current node again (this can be delayed)
         self.projected_arrival_times = {req_id: (float("inf"),0) for req_id in problem.requests}
         self.projected_arrival_times.update({0: (float(self.problem.max_time - 1), 0)})
 
@@ -333,14 +336,13 @@ class HGS:
         """
         data = self.problem
         after_delay = False
-        beginning_time = 0
+        prev = 0
         for request in route:
             if request == node_to_delay:
-                time = self.projected_arrival_times[request][1] + delay
-                if request == route[0]:
-                    beginning_time = round(time - data.distance_matrix[0][request])
-                arrival_time = time
-                time = max(time, data.requests[request].time_window_start)
+                time = self.projected_arrival_times[request][1]
+                beginning_time = round(time - data.distance_matrix[prev][request] + delay,3)
+                arrival_time = round(time + delay, 3)
+                time = max(arrival_time, data.requests[request].time_window_start)
                 time += data.requests[request].service_time
                 deployment_time = time
                 self.projected_arrival_times[request] = (beginning_time, arrival_time, deployment_time)
@@ -360,7 +362,7 @@ class HGS:
                     prev = request
                 # dont change the times of the routes before
                 else:
-                    beginning_time = self.projected_arrival_times[request][2]
+                    prev = request
                 continue
 
     def commit_nodes(self):
