@@ -1,5 +1,9 @@
 from enum import Enum
-from dataclasses import dataclass
+from typing import List
+from dataclasses import dataclass, field
+
+from src.problem.customer import Customer
+
 
 class Status(Enum):
     IDLE = "idle"
@@ -18,6 +22,8 @@ class Vehicle:
     current_status: Status
     x: float
     y: float
+    done_customers: List[Customer] = field(default_factory=list)
+    current_customer: Customer = None
     timestamp_deployed: float = 0.0
     time_driven: float = 0.0
     time_served: float = 0.0

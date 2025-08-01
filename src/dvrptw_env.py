@@ -146,6 +146,7 @@ class DVRPTW_Env:
                     else:
                         request = self.problem.requests[request_id]
                         customer = request.customer
+                    vehicle.current_customer = request.customer
 
                     # Calculate travel distance and time
                     distance = math.sqrt((vehicle.x - customer.x) ** 2 + (vehicle.y - customer.y) ** 2)
@@ -223,6 +224,8 @@ class DVRPTW_Env:
 
                         # Update status and mappings
                         vehicle.current_status = Status.DRIVING
+                        vehicle.current_customer = None
+
                         self.vehicle_to_request[vehicle.id] = {"vehicle_id": vehicle.id, "request_id": request_id}
                         self.request_to_vehicle[request_id] = {"vehicle_id": vehicle.id, "request_id": request_id}
 
@@ -258,6 +261,7 @@ class DVRPTW_Env:
                     trip_info = self.vehicle_trip_info[vehicle.id]
                     vehicle.x = trip_info["end_x"]
                     vehicle.y = trip_info["end_y"]
+                    vehicle.current_customer = request.customer
 
                     # Check time window
                     if self.current_time >= request.time_window_start and self.current_time <= request.time_window_end:
@@ -320,7 +324,7 @@ class DVRPTW_Env:
                 if self.current_time >= service_end_time:
                     # Service completed
                     request_id = service_info["request_id"]
-
+                    vehicle.done_customers.append(self.problem.requests[request_id].customer)
                     if request_id != 0:
                         vehicle.current_status = Status.IDLE
                         self.finished_requests.append(request_id)
