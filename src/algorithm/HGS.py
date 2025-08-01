@@ -135,7 +135,7 @@ class HGS:
             self.current_solution = self.solver.run(stop=MaxRuntime(2), init=True)
             self.store_routes(self.current_solution.best)
 
-            self.update_projected_starting_times_all_routes()
+            self.update_projected_starting_times_all_routes(init=True)
             self.request_storage.clear()
 
         if current_time >= self.current_time_slice[1]:
@@ -218,12 +218,12 @@ class HGS:
                     remaining_capacity = self.initial_capacity - used_capacity
                     capacity_ratio = remaining_capacity / self.initial_capacity
 
-                    tightness_threshold = 10  # > time steps considered acceptable for delaying
+                    tightness_threshold = 15  # > time steps considered acceptable for delaying
                     capacity_threshold = 0.0 # > remaining capacity considered acceptable for delaying
 
                     # Check whether we can delay the start regarding
                     if capacity_ratio >= capacity_threshold and min_tightness[1] >= tightness_threshold:
-                        delay = math.floor(min_tightness[1]/tightness_threshold) * tightness_threshold
+                        delay = math.floor(min_tightness[1]/tightness_threshold) * tightness_threshold - 5
                         self.update_projected_starting_times_one_route(route, next_action, delay)
                         pass
 
@@ -293,6 +293,40 @@ class HGS:
                 converted = [self.internal_to_request_id[request] for request in route]
                 self.current_routes[vidx] = converted
 
+    def remap_routes(self, solution_routes: dict[int, list[int]]) -> dict[int, list[int]]:
+        """
+        Remaps the vehicle IDs in solution_routes to match those in self.vehicle_commits_org
+        based on maximum route similarity (shared customers).
+
+        @param solution_routes: Dictionary with arbitrary vehicle IDs and their routes.
+        @return: Dictionary with remapped vehicle IDs matching original assignment.
+        """
+        original_routes = self.current_routes  # Reference dict with correct vehicle IDs
+        solution_routes_copy = solution_routes.copy()
+        remapped_routes = dict()
+
+        used_new_ids = set()
+
+        for vid_org, original_route in original_routes.items():
+            best_match_id = None
+            best_similarity = -1
+
+            for vid_new, new_route in solution_routes_copy.items():
+                if vid_new in used_new_ids:
+                    continue
+                similarity = len(set(original_route) & set(new_route))
+                if similarity > best_similarity:
+                    best_similarity = similarity
+                    best_match_id = vid_new
+
+            if best_match_id is not None:
+                remapped_routes[vid_org] = solution_routes_copy[best_match_id]
+                used_new_ids.add(best_match_id)
+            else:
+                remapped_routes[vid_org] = []  # fallback: empty route
+
+        return remapped_routes
+
     def adapt_routes(self, solution: Solution):
         """
         Adapts the self.current_routes attribute using the new solution but keeping the committed nodes in order
@@ -300,24 +334,23 @@ class HGS:
         @param solution A Solution object returned from PyVRP
         """
         solution_routes = self.pyvrp_solution_to_org_routes(solution)
+        solution_routes = self.remap_routes(solution_routes)
 
-        for new_route in solution_routes.values():
-            for vidx, committed_route in self.vehicle_commits_org.items():
-                # Check whether committed route is within the new_route
-                if new_route[:len(committed_route)] == committed_route:
-                    self.current_routes[vidx] = new_route
-                    break
+        # The solution routes should be assigned to the vehicles exactly like before now after remapping the routes -> different when we now need more vehicles
+        for vidx, new_route in solution_routes.items():
+            if new_route[:len(self.vehicle_commits_org[vidx])] == self.vehicle_commits_org[vidx]:
+                self.current_routes[vidx] = new_route
             else:
                 raise ValueError(
                     f"[WARNING]: There is a mismatch in the solution: {new_route} violates the commit condition!")
 
-    def update_projected_starting_times_all_routes(self, starting_time=0):
+    def update_projected_starting_times_all_routes(self, init=False):
         """
         Estimates projected service start times for each request.
         """
         data = self.problem
         for route in self.current_routes.values():
-            time = starting_time
+            time = 0 if init else self.projected_arrival_times[route[0]][0]
             prev = data.depot.id
             for request in route:
                 beginning_time = time
@@ -326,7 +359,7 @@ class HGS:
                 time = max(time, data.requests[request].time_window_start)
                 time += data.requests[request].service_time
                 deployment_time = time
-                self.projected_arrival_times[request] = (beginning_time, arrival_time, deployment_time)
+                self.projected_arrival_times[request] = (beginning_time, round(arrival_time,3), round(deployment_time,3))
                 prev = request
 
     def update_projected_starting_times_one_route(self, route, node_to_delay, delay=0):
@@ -371,7 +404,8 @@ class HGS:
         """
         slice_end = self.current_time_slice[1]
         for req_id, arrival_time in self.projected_arrival_times.items():
-            if arrival_time[0] <= slice_end:
+            time_window_start = self.problem.requests[req_id].time_window_start if req_id != 0 else self.problem.depot.time_window_start
+            if max(arrival_time[1], time_window_start) <= slice_end:
                 self.committed_requests.add(req_id)
 
         self.request_storage = [
