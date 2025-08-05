@@ -462,7 +462,7 @@ class HGS:
         Ensures that returned solutions are unique by route structure.
 
         @param n Number of top feasible solutions to retrieve
-        @return List of top-n feasible Solution instances
+        @return List of top-n feasible Solution instances1
         """
 
         def is_prefix_in_route(route: list[int], prefix: list[int]) -> bool:
@@ -523,7 +523,7 @@ class HGS:
         @param new_requests Internal request IDs to add
         @param top_solutions List of top existing solutions to base new ones on
         @param num_random Number of random solutions to generate
-        @return List of new Solution instances
+        @return List of new Solution instances1
         """
         seeded_solutions = []
         seeded_solution_routes = []

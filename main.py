@@ -46,7 +46,7 @@ def parse_arguments():
 def main():
     print("""
 Options are: 
---problem_name: See instances folder
+--problem_name: See instances1 folder
 --policy = (0 - PvVRP, 1 - HGS) 
 --seed = int
 --render = bool 

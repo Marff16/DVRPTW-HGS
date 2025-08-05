@@ -12,7 +12,7 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
         self.committed_prefixes = committed_prefixes or {}
 
     def run(self, stop, collect_stats=True, display=False, init=False):
-        print_progress = ProgressPrinter(should_print=display)
+        print_progress = ProgressPrinter(should_print=display, display_interval=0)
         print_progress.start(self._data)
 
         start = time.perf_counter()
@@ -27,7 +27,7 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
         while not stop(self._cost_evaluator.cost(self._best)):
             iters += 1
 
-            if iters_no_improvement == self._params.nb_iter_no_improvement:
+            if iters_no_improvement == self._params.num_iters_no_improvement:
                 print_progress.restart()
                 iters_no_improvement = 1
                 self._pop.clear()
