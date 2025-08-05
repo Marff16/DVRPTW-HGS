@@ -1,21 +1,21 @@
-Hier ist die komplette Ergänzung als Markdown, die du direkt in deine README.md einfügen kannst:
+## DVRPTW
 
-````markdown
-# DVRPTW
+### How to modify and deploy PyVRP changes
 
-## Getting started
+### 0. Clone the PyVRP repository
 
-...
+If you haven't already, clone the PyVRP repository to your local machine:
 
-## How to modify and deploy PyVRP changes
-
-If you want to make changes to the `pyvrp` C++ files or Python bindings, follow these steps to build and deploy your changes:
+```
+git clone https://github.com/PyVRP/PyVRP.git
+cd PyVRP
+````
 
 ### 1. Activate your Python virtual environment (preferably inside your project folder)
 
 ```
 source /home/name/.virtualenvs/dvrptw/bin/activate
-````
+```
 
 ### 2. Install a compatible `pyparsing` version
 
@@ -61,3 +61,6 @@ and repeat step 3.
 * Make sure all build dependencies like `meson`, `ninja`, and `cmake` are installed.
 * Use Python version 3.10 or higher.
 * If working in WSL, consider configuring your IDE (e.g. PyCharm) to use the WSL Python interpreter.
+
+```
+```
