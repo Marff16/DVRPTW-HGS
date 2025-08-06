@@ -11,6 +11,10 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
         super().__init__(data, pm, rng, pop, ls, crossover, init, params)
         self.committed_prefixes = committed_prefixes or {}
 
+    def _ensure_feasible_solution_exists(self):
+        if self._pop.num_feasible() == 0:
+            raise RuntimeError("No feasible solution exists in the population.")
+
     def run(self, stop, collect_stats=True, display=False, init=False):
         print_progress = ProgressPrinter(should_print=display, display_interval=0)
         print_progress.start(self._data)
@@ -53,6 +57,7 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
             print_progress.iteration(stats)
 
         end = time.perf_counter() - start
+        self._ensure_feasible_solution_exists()
         res = Result(self._best, stats, iters, end)
         print_progress.end(res)
         return res

@@ -124,8 +124,6 @@ class HGS:
         if current_time == 0:
             init = [Solution.make_random(self.problem_data, self.rng)
                     for _ in range(self.params.population.min_pop_size)]
-            for sol in init:
-                self.pop.add(sol, self.cost_eval)
 
             self.solver = GeneticAlgorithmAdapted(
                 self.problem_data, self.pm, self.rng, self.pop, self.ls, self.crossover,
@@ -143,31 +141,28 @@ class HGS:
             self.commit_nodes()
 
             if self.request_storage:
-                # Update all Genetic Algorithm Attributes based on the new requests (population, neighbours and so on)
-                self.rebuild_with_updated_problem_data()
-
                 # First we need to figure out how many we want to get depending on the amount of feasible solutions
                 num_top_feasible = self.get_num_top_solutions()
 
                 # It can happen that there are no routes that have common nodes
                 top_feasible_solutions = self.get_top_solutions(num_top_feasible)
 
-                # Clear the old population -> after get_top because we use the old population within the function above
-                self.pop.clear()
+                # Update all Genetic Algorithm Attributes based on the new requests (population, neighbours and so on)
+                self.rebuild_with_updated_problem_data()
 
                 new_requests = [req_id for req_id, _ in self.request_storage]
 
                 # Within this function we also update the mappings of ids
                 new_solutions = self.generate_new_solutions(new_requests, top_solutions=top_feasible_solutions)
-                for sol in new_solutions:
-                    self.pop.add(sol, self.cost_eval)
 
+                new_solutions = [Solution.make_random(self.problem_data, self.rng)
+                        for _ in range(self.params.population.min_pop_size)]
 
                 self.solver = GeneticAlgorithmAdapted(
                     self.problem_data, self.pm, self.rng, self.pop, self.ls, self.crossover,
                     new_solutions, self.params.genetic, committed_prefixes=self.vehicle_commits_pyvrp)
 
-                self.current_solution = self.solver.run(stop=MaxRuntime(2), init=False)
+                self.current_solution = self.solver.run(stop=MaxRuntime(2), init=True)
                 self.adapt_routes(self.current_solution.best)
 
                 self.update_projected_starting_times_all_routes()
@@ -443,6 +438,8 @@ class HGS:
 
     def rebuild_with_updated_problem_data(self):
         self.problem_data = _to_problem_data(self.problem)
+        self.rng = RandomNumberGenerator(seed=self.seed)
+        self.params = SolveParams()
         self.neighbours = compute_neighbours(self.problem_data, self.params.neighbourhood)
 
         self.ls = LocalSearch(self.problem_data, self.rng, self.neighbours)
@@ -452,6 +449,7 @@ class HGS:
             self.ls.add_route_operator(op(self.problem_data))
 
         self.pm = PenaltyManager.init_from(self.problem_data, self.params.penalty)
+        self.pop = Population(bpd, self.params.population)
         self.cost_eval = self.pm.cost_evaluator()
 
         self.crossover = srex if self.problem_data.num_vehicles > 1 else ox
