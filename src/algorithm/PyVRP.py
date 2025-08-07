@@ -260,7 +260,7 @@ f"""NAME : {problem.name}
 TYPE : VRPTW
 DIMENSION : {len(all_requests)}
 VEHICLES : {len(problem.vehicles)}
-CAPACITY : {next(iter(problem.vehicles.values())).capacity}
+CAPACITY : {problem.vehicle_capacity}
 SERVICE_TIME : {list(problem.requests.values())[0].service_time}
 EDGE_WEIGHT_TYPE : EUC_2D
 NODE_COORD_SECTION

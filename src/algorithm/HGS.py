@@ -148,13 +148,15 @@ class HGS:
                 top_feasible_solutions = self.get_top_solutions(num_top_feasible)
 
                 # Update all Genetic Algorithm Attributes based on the new requests (population, neighbours and so on)
-                self.rebuild_with_updated_problem_data()
+                self.rebuild_with_updated_problem_data(problem)
 
                 new_requests = [req_id for req_id, _ in self.request_storage]
 
                 # Within this function we also update the mappings of ids
-                new_solutions = self.generate_new_solutions(new_requests, top_solutions=top_feasible_solutions)
+                # new_solutions = self.generate_new_solutions(new_requests, top_solutions=top_feasible_solutions)
 
+                # Update the mapping before generating the new solutions - only if the above method is commented
+                self.update_mappings(convert_ids=True)
                 new_solutions = [Solution.make_random(self.problem_data, self.rng)
                         for _ in range(self.params.population.min_pop_size)]
 
@@ -329,10 +331,10 @@ class HGS:
         @param solution A Solution object returned from PyVRP
         """
         solution_routes = self.pyvrp_solution_to_org_routes(solution)
-        solution_routes = self.remap_routes(solution_routes)
+        solution_routes_remap = self.remap_routes(solution_routes)
 
         # The solution routes should be assigned to the vehicles exactly like before now after remapping the routes -> different when we now need more vehicles
-        for vidx, new_route in solution_routes.items():
+        for vidx, new_route in solution_routes_remap.items():
             if new_route[:len(self.vehicle_commits_org[vidx])] == self.vehicle_commits_org[vidx]:
                 self.current_routes[vidx] = new_route
             else:
@@ -436,8 +438,8 @@ class HGS:
         """
         return obs["problem"], obs["new_requests"], obs["current_time"]
 
-    def rebuild_with_updated_problem_data(self):
-        self.problem_data = _to_problem_data(self.problem)
+    def rebuild_with_updated_problem_data(self, problem):
+        self.problem_data = _to_problem_data(problem)
         self.rng = RandomNumberGenerator(seed=self.seed)
         self.params = SolveParams()
         self.neighbours = compute_neighbours(self.problem_data, self.params.neighbourhood)
@@ -449,8 +451,8 @@ class HGS:
             self.ls.add_route_operator(op(self.problem_data))
 
         self.pm = PenaltyManager.init_from(self.problem_data, self.params.penalty)
-        self.pop = Population(bpd, self.params.population)
         self.cost_eval = self.pm.cost_evaluator()
+        self.pop = Population(bpd, self.params.population)
 
         self.crossover = srex if self.problem_data.num_vehicles > 1 else ox
 

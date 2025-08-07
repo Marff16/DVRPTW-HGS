@@ -122,6 +122,7 @@ def parse_vrptw_txt(instance_name: str) -> Problem:
         requests=sorted_requests_dict,
         vehicles=vehicle_dict,
         distance_matrix=distance_matrix,
+        vehicle_capacity=vehicle_capacity,
         max_time=max_time,
         max_x=max_x,
         max_y=max_y

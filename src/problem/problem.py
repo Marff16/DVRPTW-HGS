@@ -12,6 +12,7 @@ class Problem:
     vehicles: Dict[int, Vehicle]  # vehicle_id -> Vehicle
     requests: Dict[int, Request]  # request_id -> Request
     distance_matrix: np.ndarray   # 2D array: distance between nodes
+    vehicle_capacity: int
 
     # Infos for plotting and stepping
     max_time: float
