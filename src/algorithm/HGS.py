@@ -150,9 +150,8 @@ class HGS:
                 # Update all Genetic Algorithm Attributes based on the new requests (population, neighbours and so on)
                 self.rebuild_with_updated_problem_data(problem)
 
-                new_requests = [req_id for req_id, _ in self.request_storage]
-
                 # Within this function we also update the mappings of ids
+                # new_requests = [req_id for req_id, _ in self.request_storage]
                 # new_solutions = self.generate_new_solutions(new_requests, top_solutions=top_feasible_solutions)
 
                 # Update the mapping before generating the new solutions - only if the above method is commented

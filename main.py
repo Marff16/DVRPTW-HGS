@@ -91,7 +91,7 @@ Options are:
     start = time.perf_counter()
 
     done = float("inf")
-    while current_time < current_problem.max_time and (not all(request.is_done or request.is_missed for request in env.problem.requests.values()) or current_time == 0) or any(vehicle.was_used and vehicle.current_status != Status.DONE for vehicle in env.problem.vehicles.values()):
+    while current_time < current_problem.max_time and ((not all(request.is_done or request.is_missed for request in env.problem.requests.values()) or current_time == 0) or any(vehicle.was_used and vehicle.current_status != Status.DONE for vehicle in env.problem.vehicles.values())):
         if current_time == 0:
             new_requests = current_problem.requests
         else:

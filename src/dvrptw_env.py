@@ -207,6 +207,7 @@ class DVRPTW_Env:
                                 self.missed_requests.append(request_id)
                                 request.is_active = False
                                 request.is_missed = True
+                                print(f"In timestep {self.current_time} you've missed requests: [{request_id}]")
                     else:
                         # Store trip information
                         self.vehicle_trip_info[vehicle.id] = {
@@ -297,7 +298,7 @@ class DVRPTW_Env:
                             self.missed_requests.append(request_id)
                             request.is_active = False
                             request.is_missed = True
-                            # print(f"Request #{request.id} missed at {self.current_time}.")
+                            print(f"In timestep {self.current_time} you've missed requests: [{request_id}]")
 
             elif vehicle.current_status == Status.WAITING:
                 # Check if can start service
@@ -348,12 +349,11 @@ class DVRPTW_Env:
             done_deadline = request.time_window_end + request.service_time
             if (
                     done_deadline < self.current_time or done_deadline > self.problem.max_time) and not request.is_done and not request.is_missed:
-                if request.id not in self.missed_requests:
+                if request.id and request.is_active:
                     missed_this_timestep.append(request.id)
                     self.missed_requests.append(request.id)
                     request.is_active = False
                     request.is_missed = True
 
         if len(missed_this_timestep) > 0:
-            print(
-                f"In timestep {self.current_time} you've missed {len(missed_this_timestep)} requests: {missed_this_timestep}")
+            print(f"In timestep {self.current_time} you've missed requests: {missed_this_timestep}")
