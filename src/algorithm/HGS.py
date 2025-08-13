@@ -59,7 +59,7 @@ class HGS:
     Maintains evolutionary memory across time slices while committing subroutes.
     """
 
-    def __init__(self, problem, seed=None, t_working_day=100, amount_slices=50):
+    def __init__(self, problem, seed=None, t_working_day=100, amount_slices=50, t_cpu_time=2):
         """
         Initializes the HGS algorithm with problem data and solver configuration.
 
@@ -67,6 +67,7 @@ class HGS:
         @param seed Random seed for reproducibility
         @param t_working_day CPU budget in arbitrary time units
         @param amount_slices Number of time slices to divide planning horizon
+        @param t_cpu_time CPU time in seconds: how much time we got to optimize at each new time slice
         """
         self.problem = problem
         self.seed = seed
@@ -89,7 +90,7 @@ class HGS:
         self.max_time = problem.max_time
         self.amount_slices = amount_slices
         self.time_slices = _split_time_interval(self.max_time, amount_slices)
-        self.slice_cpu_time = t_working_day / amount_slices
+        self.slice_cpu_time = t_cpu_time
 
         self.initial_capacity = problem.vehicles[0].capacity
 
@@ -130,7 +131,7 @@ class HGS:
                 init, self.params.genetic, committed_prefixes={})
 
             self.update_mappings(convert_ids=False)
-            self.current_solution = self.solver.run(stop=MaxRuntime(2), init=True)
+            self.current_solution = self.solver.run(stop=MaxRuntime(self.slice_cpu_time), init=True)
             self.store_routes(self.current_solution.best)
 
             self.update_projected_starting_times_all_routes(init=True)
@@ -141,29 +142,22 @@ class HGS:
             self.commit_nodes()
 
             if self.request_storage:
-                # First we need to figure out how many we want to get depending on the amount of feasible solutions
-                num_top_feasible = self.get_num_top_solutions()
-
-                # It can happen that there are no routes that have common nodes
-                top_feasible_solutions = self.get_top_solutions(num_top_feasible)
-
                 # Update all Genetic Algorithm Attributes based on the new requests (population, neighbours and so on)
                 self.rebuild_with_updated_problem_data(problem)
 
                 # Within this function we also update the mappings of ids
-                # new_requests = [req_id for req_id, _ in self.request_storage]
-                # new_solutions = self.generate_new_solutions(new_requests, top_solutions=top_feasible_solutions)
+                new_solutions = self.generate_new_solutions()
 
                 # Update the mapping before generating the new solutions - only if the above method is commented
-                self.update_mappings(convert_ids=True)
-                new_solutions = [Solution.make_random(self.problem_data, self.rng)
-                        for _ in range(self.params.population.min_pop_size)]
+                # self.update_mappings(convert_ids=True)
+                # new_solutions = [Solution.make_random(self.problem_data, self.rng)
+                #         for _ in range(self.params.population.min_pop_size)]
 
                 self.solver = GeneticAlgorithmAdapted(
                     self.problem_data, self.pm, self.rng, self.pop, self.ls, self.crossover,
                     new_solutions, self.params.genetic, committed_prefixes=self.vehicle_commits_pyvrp)
 
-                self.current_solution = self.solver.run(stop=MaxRuntime(2), init=True)
+                self.current_solution = self.solver.run(stop=MaxRuntime(self.slice_cpu_time), init=True)
                 self.adapt_routes(self.current_solution.best)
 
                 self.update_projected_starting_times_all_routes()
@@ -513,65 +507,78 @@ class HGS:
 
         return committed_feasible
 
-    def generate_new_solutions(self, new_requests: list[int], top_solutions: list[Solution]) -> list[Solution]:
+    def generate_new_solutions(self) -> list[Solution]:
         """
         Generates new solution candidates:
-          - Clones of top-ranked solutions with new requests injected arbitrarily.
-          - Random solutions based on committed prefixes, with remaining requests distributed randomly.
+          - Random solutions based on committed prefixes.
+          - Remaining requests are distributed with a bias:
+            * 80%: append to a non-empty route (chosen uniformly among non-empty).
+            * 20%: append to the first currently empty route (by index).
+              - If the chosen kind of route doesn't exist at that moment, fall back to the other kind.
 
-        @param new_requests Internal request IDs to add
-        @param top_solutions List of top existing solutions to base new ones on
-        @param num_random Number of random solutions to generate
-        @return List of new Solution instances1
+        @return List of new Solution instances
         """
-        seeded_solutions = []
-        seeded_solution_routes = []
-        # Generate solutions from top-ranked ones
-        for sol in top_solutions:
-            routes = self.get_routes_with_original_ids(sol.routes())
-            new_routes = self.add_new_requests(routes, new_requests)
-            seeded_solution_routes.append(new_routes)
-            # Now we update the dict between request_id from our original problem and the PyVRP Problem instance
 
         # Update the mapping before generating the new solutions
         self.update_mappings(convert_ids=True)
 
-        for solution_routes in seeded_solution_routes:
-            try:
-                pyvrp_routes = self.get_routes_with_pyvrp_ids(solution_routes)
-                seeded_solutions.append(Solution(self.problem_data, pyvrp_routes))
-            except RuntimeError:
-                continue
-
-        # Generate random solutions from committed prefixes - make sure to not exceed the population max size
-        total_needed = min(max(self.params.population.min_pop_size - len(seeded_solutions), 0) + 10, self.params.population.max_pop_size)
-        random_solutions = []
+        total_needed = self.params.population.min_pop_size
+        random_solutions: list[Solution] = []
 
         python_rng = random.Random(self.seed)  # ensure deterministic randomness
 
         while len(random_solutions) < total_needed:
             try:
                 # Start each route with committed prefix
-                base_routes = [list((self.vehicle_commits_pyvrp or {}).get(i, []))
-                               for i in range(self.problem_data.num_vehicles)]
+                base_routes = [
+                    list((self.vehicle_commits_pyvrp or {}).get(i, []))
+                    for i in range(self.problem_data.num_vehicles)
+                ]
 
                 # Determine requests not yet committed
-                committed = {request for prefix in self.vehicle_commits_pyvrp.values() for request in prefix}
+                committed = {
+                    request for prefix in self.vehicle_commits_pyvrp.values() for request in prefix
+                } if self.vehicle_commits_pyvrp else set()
                 all_requests = set(range(1, self.problem_data.num_clients + 1))
                 unassigned_requests = list(all_requests - committed)
 
+                # Shuffle to avoid order bias (deterministic via seeded RNG)
                 python_rng.shuffle(unassigned_requests)
 
-                # Distribute randomly across routes
                 for request in unassigned_requests:
-                    vehicle = python_rng.randint(0, self.problem_data.num_vehicles - 1)
-                    base_routes[vehicle].append(request)
+                    roll = python_rng.random()
+
+                    # Current view of empty/non-empty routes
+                    empty_idx = next((i for i, r in enumerate(base_routes) if not r), None)
+                    non_empty_idxs = [i for i, r in enumerate(base_routes) if r]
+
+                    chosen_vehicle = None
+
+                    if roll < 0.8:
+                        # Append request to vehicle that already is active
+                        if non_empty_idxs:
+                            chosen_vehicle = python_rng.choice(non_empty_idxs)
+                        elif empty_idx is not None:
+                            chosen_vehicle = empty_idx  # fallback when none are non-empty yet
+                    else:
+                        # Append request to first vehicle that isn't active
+                        if empty_idx is not None:
+                            chosen_vehicle = empty_idx
+                        elif non_empty_idxs:
+                            chosen_vehicle = python_rng.choice(non_empty_idxs)  # fallback
+
+                    # Final guard (shouldn't happen, but be safe)
+                    if chosen_vehicle is None:
+                        chosen_vehicle = python_rng.randrange(self.problem_data.num_vehicles)
+
+                    base_routes[chosen_vehicle].append(request)
 
                 random_solutions.append(Solution(self.problem_data, base_routes))
             except RuntimeError:
+                # If construction failed for any reason, try again.
                 continue
 
-        return seeded_solutions + random_solutions
+        return random_solutions
 
     def add_new_requests(self, routes, new_requests: list[int]) -> Solution:
         # Calculate the average distance of the new requests to the route and then insert
