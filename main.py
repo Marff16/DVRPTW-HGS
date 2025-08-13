@@ -112,7 +112,7 @@ Options are:
 
         if len(env.missed_requests) + len(env.finished_requests) == len(all_requests):
             done = current_time
-        print(f"Timestep {current_time}/{current_problem.max_time}")
+        # print(f"Timestep {current_time}/{current_problem.max_time}")
     end = time.perf_counter()
     missed_requests = env.missed_requests
     finished_requests = env.finished_requests

@@ -93,7 +93,7 @@ class HGS:
 
         self.initial_capacity = problem.vehicles[0].capacity
 
-        # self.projected_arrival_times[0]: the time at which we left the node before the current one
+        # self.projected_arrival_times[0]: the time at which we left the previous request to get to the current one
         # self.projected_arrival_times[1]: The second is the arrival time at which we arrive at the current node
         # self.projected_arrival_times[2]: The deployment time -> when we leave the current node again (this can be delayed)
         self.projected_arrival_times = {req_id: (float("inf"),0) for req_id in problem.requests}
@@ -214,12 +214,12 @@ class HGS:
                     remaining_capacity = self.initial_capacity - used_capacity
                     capacity_ratio = remaining_capacity / self.initial_capacity
 
-                    tightness_threshold = 15  # > time steps considered acceptable for delaying
-                    capacity_threshold = 0.0 # > remaining capacity considered acceptable for delaying
+                    tightness_threshold = 30  # > time steps considered acceptable for delaying
+                    capacity_threshold = 0.3 # > remaining capacity considered acceptable for delaying
 
                     # Check whether we can delay the start regarding
                     if capacity_ratio >= capacity_threshold and min_tightness[1] >= tightness_threshold:
-                        delay = math.floor(min_tightness[1]/tightness_threshold) * tightness_threshold - 5
+                        delay = math.floor(min_tightness[1]/tightness_threshold) * tightness_threshold - 20
                         self.update_projected_starting_times_one_route(route, next_action, delay)
                         pass
 
