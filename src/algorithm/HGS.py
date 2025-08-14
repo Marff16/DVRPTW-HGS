@@ -198,7 +198,8 @@ class HGS:
                     next_action = 0
 
                 # Return how much time we spend at each node within a solution before the time window ends
-                solution_tightness_of_vidx = self.calculate_tightness(self.current_solution.best)[vidx]
+                solution_tightness = self.calculate_tightness(self.current_routes)
+                solution_tightness_of_vidx = solution_tightness[vidx]
                 if next_action != 0:
                     relevant_tightness = solution_tightness_of_vidx[[t[0] for t in solution_tightness_of_vidx].index(next_action):]
                     min_tightness = min(relevant_tightness, key=lambda x: x[1])
@@ -208,12 +209,12 @@ class HGS:
                     remaining_capacity = self.initial_capacity - used_capacity
                     capacity_ratio = remaining_capacity / self.initial_capacity
 
-                    tightness_threshold = 30  # > time steps considered acceptable for delaying
+                    tightness_threshold = 40  # > time steps considered acceptable for delaying
                     capacity_threshold = 0.3 # > remaining capacity considered acceptable for delaying
 
                     # Check whether we can delay the start regarding
                     if capacity_ratio >= capacity_threshold and min_tightness[1] >= tightness_threshold:
-                        delay = math.floor(min_tightness[1]/tightness_threshold) * tightness_threshold - 20
+                        delay = 15
                         self.update_projected_starting_times_one_route(route, next_action, delay)
                         pass
 
@@ -236,8 +237,7 @@ class HGS:
                 pass
         return vehicle_actions
 
-    def calculate_tightness(self, solution: Solution):
-        routes = self.pyvrp_solution_to_org_routes(solution)
+    def calculate_tightness(self, routes):
         solution_tightness = {route_id: ([],0) for route_id in routes.keys()}
         data = self.problem
 
