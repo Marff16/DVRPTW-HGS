@@ -347,6 +347,12 @@ class HGS:
                 time += data.distance_matrix[prev][request]
                 arrival_time = time
                 time = max(time, data.requests[request].time_window_start)
+
+                # Throw an error if the arrival time is greater than the time window end
+                if time > data.requests[request].time_window_end:
+                    raise RuntimeError(
+                        f"Tried to arrive at request {request} at {time} although fi is {data.requests[request].time_window_end}.")
+
                 time += data.requests[request].service_time
                 deployment_time = time
                 self.projected_arrival_times[request] = (beginning_time, round(arrival_time,3), round(deployment_time,3))
@@ -365,6 +371,11 @@ class HGS:
                 beginning_time = round(time - data.distance_matrix[prev][request] + delay,3)
                 arrival_time = round(time + delay, 3)
                 time = max(arrival_time, data.requests[request].time_window_start)
+
+                # Throw an error if the arrival time is greater than the time window end
+                if time > data.requests[request].time_window_end:
+                    raise RuntimeError(f"Tried to delay request {request} to an arrival time of {time} although fi is {data.requests[request].time_window_end}.")
+
                 time += data.requests[request].service_time
                 deployment_time = time
                 self.projected_arrival_times[request] = (beginning_time, arrival_time, deployment_time)
@@ -376,6 +387,12 @@ class HGS:
                     time += data.distance_matrix[prev][request]
                     arrival_time = time
                     time = max(time, data.requests[request].time_window_start)
+
+                    # Throw an error if the arrival time is greater than the time window end
+                    if time > data.requests[request].time_window_end:
+                        raise RuntimeError(
+                            f"Tried to delay request {request} to an arrival time of {time} although fi is {data.requests[request].time_window_end}.")
+
                     time += data.requests[request].service_time
                     # First get the deployment time of the last request as our beginning time before overwriting it
                     beginning_time = deployment_time
