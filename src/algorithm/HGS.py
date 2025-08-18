@@ -106,6 +106,10 @@ class HGS:
 
         self.vehicle_done_requests = {vid: [0] for vid in self.problem.vehicles}
 
+        # Two threshold for delaying travel within routes -> we want to delay there start into the next time slice if we operate within the allowed thresholds
+        self.tightness_threshold = 40 # > if min tightness greater than 40 than allow delaying
+        self.remaining_capacity_threshold = 0.3 # > if remaining capacity greater than 30% of the initial than allow delaying
+
         self.request_storage = []
         self.current_solution = None
         self.current_time_slice_idx = 0
@@ -209,12 +213,15 @@ class HGS:
                     remaining_capacity = self.initial_capacity - used_capacity
                     capacity_ratio = remaining_capacity / self.initial_capacity
 
-                    tightness_threshold = 40  # > time steps considered acceptable for delaying
-                    capacity_threshold = 0.3 # > remaining capacity considered acceptable for delaying
+                    tightness_threshold = 90  # > time steps considered acceptable for delaying
+                    capacity_threshold = 0.5 # > remaining capacity considered acceptable for delaying
 
                     # Check whether we can delay the start regarding
                     if capacity_ratio >= capacity_threshold and min_tightness[1] >= tightness_threshold:
-                        delay = 15
+                        # Get the difference to move a node into the next time slice -> doesnt have to be commited immediately
+                        time_diff = self.current_time_slice[1] - current_time
+                        delay = time_diff
+
                         self.update_projected_starting_times_one_route(route, next_action, delay)
                         pass
 
@@ -527,72 +534,98 @@ class HGS:
     def generate_new_solutions(self) -> list[Solution]:
         """
         Generates new solution candidates:
-          - Random solutions based on committed prefixes.
-          - Remaining requests are distributed with a bias:
-            * 80%: append to a non-empty route (chosen uniformly among non-empty).
+          - Start with committed prefixes per vehicle.
+          - Distribute remaining requests with a bias:
+            * 80%: append to a non-empty route (uniform among non-empty).
             * 20%: append to the first currently empty route (by index).
               - If the chosen kind of route doesn't exist at that moment, fall back to the other kind.
 
         @return List of new Solution instances
         """
-
-        # Update the mapping before generating the new solutions
+        # Ensure mappings are up-to-date
         self.update_mappings(convert_ids=True)
 
         total_needed = self.params.population.min_pop_size
         random_solutions: list[Solution] = []
 
-        python_rng = random.Random(self.seed)  # ensure deterministic randomness
+        # Deterministic RNG across the whole generation loop
+        python_rng = random.Random(self.seed)
+
+        num_vehicles = self.problem_data.num_vehicles
+        all_requests = set(range(1, self.problem_data.num_clients + 1))
 
         while len(random_solutions) < total_needed:
             try:
-                # Start each route with committed prefix
-                base_routes = [
-                    list((self.vehicle_commits_pyvrp or {}).get(i, []))
-                    for i in range(self.problem_data.num_vehicles)
-                ]
+                # --- 1) Build new routes list based on committed prefixes ---
+                base_routes: list[list[int]] = [[] for _ in range(num_vehicles)]
 
-                # Determine requests not yet committed
-                committed = {
-                    request for prefix in self.vehicle_commits_pyvrp.values() for request in prefix
-                } if self.vehicle_commits_pyvrp else set()
-                all_requests = set(range(1, self.problem_data.num_clients + 1))
+                if self.vehicle_commits_pyvrp:
+                    for vidx, prefix in self.vehicle_commits_pyvrp.items():
+                        if 0 <= vidx < num_vehicles and prefix:
+                            # Copy the prefix (not the original reference)
+                            base_routes[vidx] = list(prefix)
+
+                # --- 2) Determine unassigned requests ---
+                committed: set[int] = set()
+                if self.vehicle_commits_pyvrp:
+                    for prefix in self.vehicle_commits_pyvrp.values():
+                        committed.update(prefix)
+
                 unassigned_requests = list(all_requests - committed)
+                python_rng.shuffle(unassigned_requests)  # deterministic
 
-                # Shuffle to avoid order bias (deterministic via seeded RNG)
-                python_rng.shuffle(unassigned_requests)
+                # --- 3) Track active and empty routes incrementally ---
+                active_idxs = [i for i, r in enumerate(base_routes) if r]
+                empty_idxs = [i for i, r in enumerate(base_routes) if not r]
 
+                # --- 4) Assign each request randomly with 80/20 bias ---
                 for request in unassigned_requests:
                     roll = python_rng.random()
-
-                    # Current view of empty/non-empty routes
-                    empty_idx = next((i for i, r in enumerate(base_routes) if not r), None)
-                    non_empty_idxs = [i for i, r in enumerate(base_routes) if r]
-
                     chosen_vehicle = None
 
                     if roll < 0.8:
-                        # Append request to vehicle that already is active
-                        if non_empty_idxs:
-                            chosen_vehicle = python_rng.choice(non_empty_idxs)
-                        elif empty_idx is not None:
-                            chosen_vehicle = empty_idx  # fallback when none are non-empty yet
+                        # Prefer an active route
+                        if active_idxs:
+                            chosen_vehicle = python_rng.choice(active_idxs)
+                        elif empty_idxs:
+                            chosen_vehicle = empty_idxs[0]  # fallback to first empty
                     else:
-                        # Append request to first vehicle that isn't active
-                        if empty_idx is not None:
-                            chosen_vehicle = empty_idx
-                        elif non_empty_idxs:
-                            chosen_vehicle = python_rng.choice(non_empty_idxs)  # fallback
+                        # Prefer the first empty route
+                        if empty_idxs:
+                            chosen_vehicle = empty_idxs[0]
+                        elif active_idxs:
+                            chosen_vehicle = python_rng.choice(active_idxs)  # fallback
 
-                    # Final guard (shouldn't happen, but be safe)
+                    # Final safety guard (should not normally happen)
                     if chosen_vehicle is None:
-                        chosen_vehicle = python_rng.randrange(self.problem_data.num_vehicles)
+                        chosen_vehicle = python_rng.randrange(num_vehicles)
+                        raise RuntimeError("Chosen vehicle should never be None")
 
+                    was_empty = (len(base_routes[chosen_vehicle]) == 0)
                     base_routes[chosen_vehicle].append(request)
 
-                random_solutions.append(Solution(self.problem_data, base_routes))
-            except RuntimeError:
-                # If construction failed for any reason, try again.
+                    # If this was the first assignment to an empty route,
+                    # move it from empty to active
+                    if was_empty:
+                        if empty_idxs and empty_idxs[0] == chosen_vehicle:
+                            empty_idxs.pop(0)
+                        else:
+                            # Defensive remove in case of fallback
+                            try:
+                                empty_idxs.remove(chosen_vehicle)
+                            except ValueError:
+                                pass
+                        active_idxs.append(chosen_vehicle)
+
+                # --- 5) Build the solution and add it to the pool ---
+                non_empty_routes = [route for route in base_routes if route]
+                solution = Solution(self.problem_data, non_empty_routes)
+                random_solutions.append(solution)
+
+
+            except RuntimeError as e:
+                # Print the error for debugging, then retry
+                print(f"[generate_new_solutions] RuntimeError: {e}")
                 continue
 
         return random_solutions
