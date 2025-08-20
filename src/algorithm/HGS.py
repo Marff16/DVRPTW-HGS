@@ -347,7 +347,12 @@ class HGS:
         """
         data = self.problem
         for route in self.current_routes.values():
-            time = 0 if init else self.projected_arrival_times[route[0]][0]
+            # It could happen that a route gets a new starting point and therefore we need to check whether the first node is commited or not
+            first_request = route[0]
+            if first_request in self.vehicle_commits_org.values():
+                time = 0 if init else self.projected_arrival_times[first_request][0]
+            else:
+                time = self.current_time_slice[0]
             prev = data.depot.id
             for request in route:
                 beginning_time = time
@@ -812,3 +817,59 @@ class HGS:
             total_cost = self.calculate_solution_cost(sol)
             print(f"  Total travel distance: {total_cost:.2f}")
             print(f"  Penalised cost: {self.cost_eval.penalised_cost(sol):.2f}")
+
+    def print_projected_arrivals_vs_tw_end(self, *, recompute: bool = False, include_depot: bool = False, precision: int = 2) -> None:
+        """
+        Pretty-prints, for every vehicle in `self.current_routes`, each node's projected
+        arrival time vs. its time-window end and the resulting slack.
+
+        Args:
+            recompute: If True, recompute projected times using the current routes before printing.
+            include_depot: If True, also show the depot (id 0) at the start/end (if available).
+            precision: Number of decimals to display.
+
+        Notes:
+            - Uses `self.projected_arrival_times[req_id] = (begin, arrival, depart)`.
+            - Slack is computed as (time_window_end - arrival).
+            - Marks rows as LATE if arrival > time_window_end.
+        """
+        # Optionally refresh projections
+        if recompute:
+            try:
+                # If you want initial behaviour for the first slice, pass init=True from the caller when appropriate.
+                self.update_projected_starting_times_all_routes()
+            except Exception as e:
+                print(f"[print_projected_arrivals_vs_tw_end] Warning: could not recompute projections: {e}")
+
+        def tw_start(n: int) -> float:
+            return (self.problem.depot.time_window_start if n == 0
+                    else self.problem.requests[n].time_window_start)
+
+        def tw_end(n: int) -> float:
+            return (self.problem.depot.time_window_end if n == 0
+                    else self.problem.requests[n].time_window_end)
+
+        def fmt(x):
+            try:
+                return f"{round(float(x), precision):.{precision}f}"
+            except Exception:
+                return str(x)
+
+        for vidx, route in self.current_routes.items():
+            # Build a sequence including depot if requested
+            seq = route
+            if include_depot:
+                seq = [0] + route + [0]
+
+            print(f"\n[Vehicle {vidx}]")
+            print("pos  node  begin    arrive   depart   tw_start  tw_end    slack   status")
+            print("---- ----- -------- -------- -------- --------- -------- -------- --------")
+
+            for pos, node in enumerate(seq, start=1):
+                begin, arrive, depart = self.projected_arrival_times.get(node, (float("nan"), float("nan"), float("nan")))
+                fi = tw_end(node)
+                slack = (fi - arrive) if (isinstance(arrive, (int, float)) and isinstance(fi, (int, float))) else float("nan")
+                status = "LATE" if isinstance(arrive, (int, float)) and arrive > fi else "OK"
+
+                print(f"{pos:>3}  {node:>4}  {fmt(begin):>8} {fmt(arrive):>8} {fmt(depart):>8} "
+                      f"{fmt(tw_start(node)):>9} {fmt(fi):>8} {fmt(slack):>8} {status:>8}")

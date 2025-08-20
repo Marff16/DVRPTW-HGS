@@ -287,8 +287,6 @@ class DVRPTW_Env:
 
                     elif self.current_time < request.time_window_start:
                         # Too early - wait
-                        wait_time = request.time_window_start - self.current_time
-                        vehicle.time_waited += wait_time
                         vehicle.current_status = Status.WAITING
 
                     else:
@@ -308,6 +306,11 @@ class DVRPTW_Env:
                 request = self.current_requests[request_id]
 
                 if self.current_time >= request.time_window_start and self.current_time <= request.time_window_end:
+                    # Add vehicle_waiting time if self.current_time > current_vehicle_time after waiting 1 time unit
+                    v_time = self.get_vehicle_time(vehicle)
+                    time_to_add = self.current_time - v_time if self.current_time >= v_time else v_time
+                    vehicle.time_waited += time_to_add
+
                     # Can start service
                     service_time = request.service_time
                     self.vehicle_service_time[vehicle.id] = {
