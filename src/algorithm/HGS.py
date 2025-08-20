@@ -349,10 +349,8 @@ class HGS:
         for route in self.current_routes.values():
             # It could happen that a route gets a new starting point and therefore we need to check whether the first node is commited or not
             first_request = route[0]
-            if first_request in self.vehicle_commits_org.values():
-                time = 0 if init else self.projected_arrival_times[first_request][0]
-            else:
-                time = self.current_time_slice[0]
+            time = 0 if init else self.projected_arrival_times[first_request][0]
+
             prev = data.depot.id
             for request in route:
                 beginning_time = time
