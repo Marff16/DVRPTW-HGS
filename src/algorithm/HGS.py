@@ -240,8 +240,16 @@ class HGS:
                     done_requests = self.vehicle_done_requests[vidx]
                     vehicle_actions[vidx] = next_action
                     done_requests.append(next_action)
+
+                if next_action is not None:
+                    # If we travel towards the next request we also fix the position of the request in our driving history
+                    request = self.problem.requests[next_action] if next_action != 0 else self.problem.depot
+                    request.is_committed = True
+                    self.vehicle_commits_pyvrp[vidx].append(self.request_id_to_internal[next_action])
+                    self.vehicle_commits_org[vidx].append(next_action)
             else:
                 pass
+
         return vehicle_actions
 
     def calculate_tightness(self, routes):
@@ -349,6 +357,7 @@ class HGS:
         for route in self.current_routes.values():
             # It could happen that a route gets a new starting point and therefore we need to check whether the first node is commited or not
             first_request = route[0]
+
             time = 0 if init else self.projected_arrival_times[first_request][0]
 
             prev = data.depot.id
@@ -359,7 +368,8 @@ class HGS:
                 time = max(time, data.requests[request].time_window_start)
 
                 # Throw an error if the arrival time is greater than the time window end
-                if time > data.requests[request].time_window_end:
+                # Floor because hgs doesn't work with double precision
+                if math.floor(time) > data.requests[request].time_window_end:
                     raise RuntimeError(
                         f"Tried to arrive at request {request} at {time} although fi is {data.requests[request].time_window_end}.")
 
@@ -399,7 +409,7 @@ class HGS:
                     time = max(time, data.requests[request].time_window_start)
 
                     # Throw an error if the arrival time is greater than the time window end
-                    if time > data.requests[request].time_window_end:
+                    if math.floor(time) > data.requests[request].time_window_end:
                         raise RuntimeError(
                             f"Tried to delay request {request} to an arrival time of {time} although fi is {data.requests[request].time_window_end}.")
 
@@ -422,7 +432,9 @@ class HGS:
         slice_end = self.current_time_slice[1]
         for req_id, arrival_time in self.projected_arrival_times.items():
             time_window_start = self.problem.requests[req_id].time_window_start if req_id != 0 else self.problem.depot.time_window_start
-            if max(arrival_time[1], time_window_start) <= slice_end:
+            request = self.problem.requests[req_id] if req_id != 0 else self.problem.depot
+            if max(arrival_time[1], time_window_start) <= slice_end or request.is_committed:
+                request.is_committed = True
                 self.committed_requests.add(req_id)
 
         self.request_storage = [
@@ -434,7 +446,7 @@ class HGS:
         for vidx, route in self.current_routes.items():
             committed = []
             for req_id in route:
-                if req_id in self.committed_requests:
+                if req_id in self.committed_requests and req_id not in self.vehicle_commits_org.values():
                     committed.append(req_id)
                 else:
                     break
