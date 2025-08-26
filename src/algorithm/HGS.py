@@ -157,6 +157,7 @@ class HGS:
                 # new_solutions = [Solution.make_random(self.problem_data, self.rng)
                 #         for _ in range(self.params.population.min_pop_size)]
 
+                self.ls._ls.set_committed_prefixes(self.vehicle_commits_pyvrp)
                 self.solver = GeneticAlgorithmAdapted(
                     self.problem_data, self.pm, self.rng, self.pop, self.ls, self.crossover,
                     new_solutions, self.params.genetic, committed_prefixes=self.vehicle_commits_pyvrp)
@@ -217,11 +218,11 @@ class HGS:
                     capacity_threshold = 0.5 # > remaining capacity considered acceptable for delaying
 
                     # Check whether we can delay the start regarding
+                    delaying = True
                     if capacity_ratio >= capacity_threshold and min_tightness[1] >= tightness_threshold:
                         # Get the difference to move a node into the next time slice -> doesnt have to be commited immediately
                         time_diff = self.current_time_slice[1] - current_time
                         delay = time_diff
-
                         self.update_projected_starting_times_one_route(route, next_action, delay)
                         pass
 
@@ -230,23 +231,27 @@ class HGS:
                         if current_starting_time == 0:
                             done_requests = self.vehicle_done_requests[vidx]
                             vehicle_actions[vidx] = next_action
+                            delaying = False
                             done_requests.append(next_action)
                         else:
                             if current_starting_time == current_time:
                                 done_requests = self.vehicle_done_requests[vidx]
                                 vehicle_actions[vidx] = next_action
+                                delaying = False
                                 done_requests.append(next_action)
                 else:
                     done_requests = self.vehicle_done_requests[vidx]
                     vehicle_actions[vidx] = next_action
+                    delaying = False
                     done_requests.append(next_action)
 
-                if next_action is not None:
+                if next_action is not None and not delaying:
                     # If we travel towards the next request we also fix the position of the request in our driving history
                     request = self.problem.requests[next_action] if next_action != 0 else self.problem.depot
                     request.is_committed = True
-                    self.vehicle_commits_pyvrp[vidx].append(self.request_id_to_internal[next_action])
-                    self.vehicle_commits_org[vidx].append(next_action)
+                    if request.id not in self.vehicle_commits_org.values():
+                        self.vehicle_commits_pyvrp[vidx].append(self.request_id_to_internal[next_action])
+                        self.vehicle_commits_org[vidx].append(next_action)
             else:
                 pass
 
@@ -371,7 +376,10 @@ class HGS:
                 # Floor because hgs doesn't work with double precision
                 if math.floor(time) > data.requests[request].time_window_end:
                     raise RuntimeError(
-                        f"Tried to arrive at request {request} at {time} although fi is {data.requests[request].time_window_end}.")
+                        f"[ERROR]: Tried to arrive at request {request} at {time} although fi is {data.requests[request].time_window_end}.")
+
+                if time > data.requests[request].time_window_end:
+                    print(f"[WARNING]: Tried to arrive at request {request} at {time} although fi is {data.requests[request].time_window_end}.")
 
                 time += data.requests[request].service_time
                 deployment_time = time
@@ -411,7 +419,11 @@ class HGS:
                     # Throw an error if the arrival time is greater than the time window end
                     if math.floor(time) > data.requests[request].time_window_end:
                         raise RuntimeError(
-                            f"Tried to delay request {request} to an arrival time of {time} although fi is {data.requests[request].time_window_end}.")
+                            f"[ERROR]: Tried to delay request {request} to an arrival time of {time} although fi is {data.requests[request].time_window_end}.")
+
+                    if time > data.requests[request].time_window_end:
+                        print(
+                            f"[WARNING]: Tried to delay request {request} to an arrival time of {time} although fi is {data.requests[request].time_window_end}.")
 
                     time += data.requests[request].service_time
                     # First get the deployment time of the last request as our beginning time before overwriting it
