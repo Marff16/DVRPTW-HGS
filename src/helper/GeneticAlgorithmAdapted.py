@@ -5,11 +5,13 @@ from pyvrp._pyvrp import Solution
 from pyvrp.Result import Result
 from pyvrp.Statistics import Statistics
 from pyvrp.ProgressPrinter import ProgressPrinter
+from pyvrp import crossover
 
 class GeneticAlgorithmAdapted(GeneticAlgorithm):
     def __init__(self, data, pm, rng, pop, ls, crossover, init, params, committed_prefixes=None):
         super().__init__(data, pm, rng, pop, ls, crossover, init, params)
         self.committed_prefixes = committed_prefixes or {}
+
 
     def _ensure_feasible_solution_exists(self):
         if self._pop.num_feasible() == 0:
@@ -43,7 +45,9 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
 
             parents = self._pop.select(self._rng, self._cost_evaluator)
             # This calls selective_route_exchange.cpp
-            offspring = self._crossover(parents, self._data, self._cost_evaluator, self._rng)
+            # Still is the same as parents if there is no committed_prefixes
+            suffix_solution = (self.get_suffix_solution(parents[0]), self.get_suffix_solution(parents[1]))
+            offspring = crossover.selective_route_exchange(suffix_solution, self._data, self._cost_evaluator, self._rng, self.committed_prefixes)
             offspring.is_feasible()
             self._improve_offspring(offspring)
 
@@ -84,4 +88,25 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
 
             if is_new_best(sol):
                 self._best = sol
+
+    def get_suffix_solution(self, sol: Solution) -> Solution:
+        """
+        Returns a new solution where all committed prefixes (self.committed_prefixes)
+        are removed from the routes. The remaining suffixes are kept.
+        """
+        routes: list[list[int]] = []
+        prefixes = self.committed_prefixes
+
+        for r_idx, route in enumerate(sol.routes()):
+            pref_len = len(prefixes.get(r_idx, ()))
+
+            # Collect suffix efficiently: iterate only from pref_len onward
+            suffix = [route[i] for i in range(pref_len, len(route))]
+
+            if suffix:  # only keep non-empty routes
+                routes.append(suffix)
+
+        return Solution(self._data, routes)
+
+
 
