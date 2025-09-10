@@ -46,9 +46,11 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
             parents = self._pop.select(self._rng, self._cost_evaluator)
             # This calls selective_route_exchange.cpp
             # Still is the same as parents if there is no committed_prefixes
-            suffix_solution = (self.get_suffix_solution(parents[0]), self.get_suffix_solution(parents[1]))
+            suffix_solution = (self.get_suffix_solution(parents[0], iters), self.get_suffix_solution(parents[1], iters))
             offspring = crossover.selective_route_exchange(suffix_solution, self._data, self._cost_evaluator, self._rng, self.committed_prefixes)
             offspring.is_feasible()
+
+            # This adds the offspring to the population
             self._improve_offspring(offspring)
 
             new_best = self._cost_evaluator.cost(self._best)
@@ -89,24 +91,44 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
             if is_new_best(sol):
                 self._best = sol
 
-    def get_suffix_solution(self, sol: Solution) -> Solution:
+    def get_suffix_solution(self, sol: Solution, iteration: int) -> Solution:
         """
         Returns a new solution where all committed prefixes (self.committed_prefixes)
         are removed from the routes. The remaining suffixes are kept.
+
+        For each committed prefix: search a route that starts with it.
+        If none is found, raise an error.
         """
         routes: list[list[int]] = []
-        prefixes = self.committed_prefixes
+        prefixes = list(self.committed_prefixes.values())  # only the prefix lists
 
+        used_routes = set()
+
+        for prefix in prefixes:
+            found = False
+            for r_idx, route in enumerate(sol.routes()):
+                if r_idx in used_routes:
+                    continue  # don't reuse the same route twice
+                if len(route) >= len(prefix) and all(route[i] == prefix[i] for i in range(len(prefix))):
+                    # match found
+                    suffix = [route[i] for i in range(len(prefix), len(route))]
+                    if suffix:
+                        routes.append(suffix)
+                    used_routes.add(r_idx)
+                    found = True
+                    break
+            if not found:
+                raise ValueError(
+                    f"[SuffixBuilder] Could not find any route starting with prefix {prefix} at iteration {iteration}. "
+                )
+
+        # Also keep routes that had no committed prefix
         for r_idx, route in enumerate(sol.routes()):
-            pref_len = len(prefixes.get(r_idx, ()))
-
-            # Collect suffix efficiently: iterate only from pref_len onward
-            suffix = [route[i] for i in range(pref_len, len(route))]
-
-            if suffix:  # only keep non-empty routes
-                routes.append(suffix)
+            if r_idx not in used_routes:
+                routes.append(list(route))
 
         return Solution(self._data, routes)
+
 
 
 
