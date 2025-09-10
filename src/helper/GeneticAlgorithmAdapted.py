@@ -43,7 +43,9 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
 
             curr_best = self._cost_evaluator.cost(self._best)
 
+            # Get two parents
             parents = self._pop.select(self._rng, self._cost_evaluator)
+
             # This calls selective_route_exchange.cpp
             # Still is the same as parents if there is no committed_prefixes
             suffix_solution = (self.get_suffix_solution(parents[0], iters), self.get_suffix_solution(parents[1], iters))
