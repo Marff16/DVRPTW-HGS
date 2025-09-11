@@ -107,6 +107,9 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
         used_routes = set()
 
         for prefix in prefixes:
+            if not prefix:  # <-- leere Prefixes überspringen
+                continue
+
             found = False
             for r_idx, route in enumerate(sol.routes()):
                 if r_idx in used_routes:
@@ -119,6 +122,7 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
                     used_routes.add(r_idx)
                     found = True
                     break
+
             if not found:
                 raise ValueError(
                     f"[SuffixBuilder] Could not find any route starting with prefix {prefix} at iteration {iteration}. "

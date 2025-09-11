@@ -305,35 +305,54 @@ class HGS:
 
     def remap_routes(self, solution_routes: dict[int, list[int]]) -> dict[int, list[int]]:
         """
-        Remaps the vehicle IDs in solution_routes to match those in self.vehicle_commits_org
-        based on maximum route similarity (shared customers).
-
-        @param solution_routes: Dictionary with arbitrary vehicle IDs and their routes.
-        @return: Dictionary with remapped vehicle IDs matching original assignment.
+        Remaps the vehicle IDs in solution_routes to match those in self.vehicle_commits_org.
+        Strategy:
+          - For each committed prefix in self.vehicle_commits_org:
+              * If prefix is non-empty: find the route in solution_routes starting with it.
+              * Copy that route to the correct vehicle index.
+          - Skip empty prefixes for now.
+          - Afterwards: fill remaining vehicle slots with leftover routes.
+          - Finally: return dictionary sorted by vehicle IDs.
         """
-        original_routes = self.current_routes  # Reference dict with correct vehicle IDs
         solution_routes_copy = solution_routes.copy()
-        remapped_routes = dict()
-
+        remapped_routes: dict[int, list[int]] = {}
         used_new_ids = set()
 
-        for vid_org, original_route in original_routes.items():
-            best_match_id = None
-            best_similarity = -1
+        # 1. Handle committed prefixes
+        for vid_org, prefix in self.vehicle_commits_org.items():
+            if not prefix:  # empty prefix -> skip for now
+                continue
 
+            found_id = None
             for vid_new, new_route in solution_routes_copy.items():
                 if vid_new in used_new_ids:
                     continue
-                similarity = len(set(original_route) & set(new_route))
-                if similarity > best_similarity:
-                    best_similarity = similarity
-                    best_match_id = vid_new
+                if len(new_route) >= len(prefix) and all(
+                        new_route[i] == prefix[i] for i in range(len(prefix))
+                ):
+                    found_id = vid_new
+                    break
 
-            if best_match_id is not None:
-                remapped_routes[vid_org] = solution_routes_copy[best_match_id]
-                used_new_ids.add(best_match_id)
+            if found_id is not None:
+                remapped_routes[vid_org] = solution_routes_copy[found_id]
+                used_new_ids.add(found_id)
             else:
-                remapped_routes[vid_org] = []  # fallback: empty route
+                remapped_routes[vid_org] = []  # fallback if prefix not found
+
+        # 2. Fill empty prefix slots with leftover routes
+        leftover_routes = [
+            route for vid, route in solution_routes_copy.items() if vid not in used_new_ids
+        ]
+
+        for vid_org, prefix in self.vehicle_commits_org.items():
+            if vid_org not in remapped_routes:
+                if leftover_routes:
+                    remapped_routes[vid_org] = leftover_routes.pop(0)
+                else:
+                    remapped_routes[vid_org] = []
+
+        # 3. Sort by vehicle ID
+        remapped_routes = dict(sorted(remapped_routes.items(), key=lambda x: x[0]))
 
         return remapped_routes
 
