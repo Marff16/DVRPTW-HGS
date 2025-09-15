@@ -176,7 +176,8 @@ class HGS:
 
                 self.update_projected_starting_times_all_routes()
                 self.request_storage.clear()
-
+            else:
+                print(f"[INFO] No new requests available between {self.current_time_slice[0]} and {self.current_time_slice[1]}.")
         # Get the actions
         vehicle_actions = self.extract_vehicle_actions(current_time)
         return vehicle_actions
@@ -234,6 +235,7 @@ class HGS:
 
                         # --- Delay-Logging ---
                         self.delays[vidx].append(Delay(node=vehicle.current_customer.id, at_time=current_time, duration=time_diff))
+                        print(f"[INFO] Vehicle {vidx}: delaying start from {vehicle.current_customer.id} at t={current_time} by {time_diff}")
                         # --------------------------
 
                         # Zeiten im projected_arrival_times updaten
@@ -391,13 +393,24 @@ class HGS:
 
     def update_projected_starting_times_all_routes(self, init=False):
         """
-        Estimates projected service start times for each request.
+        Estimates projected service start times for each request,
+        including accumulated delays stored in self.delays.
         """
         data = self.problem
-        for route in self.current_routes.values():
-            # It could happen that a route gets a new starting point and therefore we need to check whether the first node is commited or not
-            first_request = route[0]
 
+        # Precompute node -> total_delay (summing across all vehicles)
+        node_delays: dict[int, int] = {}
+        for delays in self.delays.values():
+            for d in delays:
+                if d.node == 0:  # never delay depot
+                    continue
+                node_delays[d.node] = node_delays.get(d.node, 0) + d.duration
+
+        for route in self.current_routes.values():
+            if not route:
+                continue
+
+            first_request = route[0]
             time = 0 if init else self.projected_arrival_times[first_request][0]
 
             prev = data.depot.id
@@ -408,17 +421,25 @@ class HGS:
                 time = max(time, data.requests[request].time_window_start)
 
                 # Throw an error if the arrival time is greater than the time window end
-                # Floor because hgs doesn't work with double precision
                 if math.floor(time) > data.requests[request].time_window_end:
                     raise RuntimeError(
                         f"[ERROR]: Tried to arrive at request {request} at {time} although fi is {data.requests[request].time_window_end}.")
 
                 if time > data.requests[request].time_window_end:
-                    print(f"[WARNING]: Tried to arrive at request {request} at {time} although fi is {data.requests[request].time_window_end}.")
+                    print(
+                        f"[WARNING]: Tried to arrive at request {request} at {time} although fi is {data.requests[request].time_window_end}.")
 
-                time += data.requests[request].service_time
+                # --- Add service time + any accumulated delay ---
+                extra_delay = node_delays.get(request, 0)
+                time += data.requests[request].service_time + extra_delay
+                # ------------------------------------------------
+
                 deployment_time = time
-                self.projected_arrival_times[request] = (beginning_time, round(arrival_time,3), round(deployment_time,3))
+                self.projected_arrival_times[request] = (
+                    beginning_time,
+                    round(arrival_time, 3),
+                    round(deployment_time, 3),
+                )
                 prev = request
 
     def update_projected_starting_times_one_route(self, route, node_to_delay, delay=0):
@@ -529,7 +550,6 @@ class HGS:
                     continue
                 if d.node in self.problem_working.requests:
                     self.problem_working.requests[d.node].service_time += d.duration
-                    print(f"[INFO] Applied delay {d.duration} to node {d.node} (veh {vidx})")
 
         # 4. Aus Arbeitskopie die PyVRP-Daten ableiten
         self.problem_data = _to_problem_data(self.problem_working)
