@@ -498,26 +498,34 @@ class HGS:
         Updates vehicle_commits with fixed prefixes.
         """
         slice_end = self.current_time_slice[1]
+
+        # 1. Markiere Requests als committed
         for req_id, arrival_time in self.projected_arrival_times.items():
-            time_window_start = self.problem.requests[req_id].time_window_start if req_id != 0 else self.problem.depot.time_window_start
+            time_window_start = (
+                self.problem.requests[req_id].time_window_start if req_id != 0
+                else self.problem.depot.time_window_start
+            )
             request = self.problem.requests[req_id] if req_id != 0 else self.problem.depot
+
             if max(arrival_time[1], time_window_start) <= slice_end or request.is_committed:
                 request.is_committed = True
                 self.committed_requests.add(req_id)
 
+        # 2. Entferne committed Requests aus request_storage
         self.request_storage = [
-            (req_id, req)
-            for req_id, req in self.request_storage
+            (req_id, req) for req_id, req in self.request_storage
             if req_id not in self.committed_requests
         ]
 
+        # 3. Aktualisiere committed Prefixes (immer längstmögliches Präfix beibehalten)
         for vidx, route in self.current_routes.items():
             committed = []
             for req_id in route:
-                if req_id in self.committed_requests and req_id not in self.vehicle_commits_org.values():
+                if req_id in self.committed_requests:
                     committed.append(req_id)
                 else:
                     break
+
             self.vehicle_commits_pyvrp[vidx] = [self.request_id_to_internal[req_id] for req_id in committed]
             self.vehicle_commits_org[vidx] = committed
 
@@ -668,6 +676,7 @@ class HGS:
                         committed.update(prefix)
 
                 unassigned_requests = list(all_requests - committed)
+
                 python_rng.shuffle(unassigned_requests)  # deterministic
 
                 # --- 3) Track active and empty routes incrementally ---
@@ -715,6 +724,15 @@ class HGS:
 
                 # --- 5) Build the solution and add it to the pool ---
                 non_empty_routes = [route for route in base_routes if route]
+
+                # Guard against duplicate clients
+                seen = set()
+                for r in non_empty_routes:
+                    for c in r:
+                        if c in seen:
+                            raise RuntimeError(f"Duplicate client {c} detected before building Solution")
+                        seen.add(c)
+
                 solution = Solution(self.problem_data, non_empty_routes)
                 random_solutions.append(solution)
 
@@ -769,7 +787,7 @@ class HGS:
 
         if convert_ids:
             self.vehicle_commits_pyvrp = {
-                vidx: [self.request_id_to_internal[req_id] for req_id in commits] if commits is not [] else []
+                vidx: [self.request_id_to_internal[req_id] for req_id in commits] if commits else []
                 for vidx, commits in self.vehicle_commits_org.items()
             }
 

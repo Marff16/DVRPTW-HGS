@@ -6,9 +6,14 @@
 
 If you haven't already, clone the PyVRP repository to your local machine:
 
+
+## Clone with Submodules
+
+This repository uses Git submodules (e.g. `PyVRP`).  
+To clone it including all submodules, run:
+
 ```
-git clone https://github.com/PyVRP/PyVRP.git
-cd PyVRP
+git clone --recurse-submodules git@gitlab.informatik.uni-bonn.de:coan/lehre/pg/ws24-ga/dvrptw.git
 ````
 
 ### 1. Activate your Python virtual environment (preferably inside your project folder)
