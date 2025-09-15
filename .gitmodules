@@ -1,0 +1,3 @@
+[submodule "PyVRP"]
+	path = PyVRP
+	url = git@gitlab.informatik.uni-bonn.de:coan/lehre/pg/ws24-ga/pyvrp.git
