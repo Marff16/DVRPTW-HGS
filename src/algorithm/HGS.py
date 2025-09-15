@@ -14,7 +14,13 @@ from pyvrp.crossover import selective_route_exchange as srex, ordered_crossover 
 from pyvrp.stop import MaxRuntime
 from src.helper.GeneticAlgorithmAdapted import GeneticAlgorithmAdapted
 from src.algorithm.PyVRP import PyVRP
+from dataclasses import dataclass
 
+@dataclass
+class Delay:
+    node: int
+    at_time: int
+    duration: int
 
 def _to_problem_data(problem):
     """
@@ -107,8 +113,11 @@ class HGS:
         self.vehicle_done_requests = {vid: [0] for vid in self.problem.vehicles}
 
         # Two threshold for delaying travel within routes -> we want to delay there start into the next time slice if we operate within the allowed thresholds
-        self.tightness_threshold = 40 # > if min tightness greater than 40 than allow delaying
-        self.remaining_capacity_threshold = 0.3 # > if remaining capacity greater than 30% of the initial than allow delaying
+        self.tightness_threshold = 30 # > if min tightness greater than 40 than allow delaying
+        self.capacity_threshold = 0.4 # > if remaining capacity greater than 30% of the initial than allow delaying
+
+        # Vehicle -> Liste von Delay-Objekten
+        self.delays = {vid: [] for vid in self.problem.vehicles}
 
         self.request_storage = []
         self.current_solution = None
@@ -147,7 +156,7 @@ class HGS:
 
             if self.request_storage:
                 # Update all Genetic Algorithm Attributes based on the new requests (population, neighbours and so on)
-                self.rebuild_with_updated_problem_data(problem)
+                self.rebuild_with_updated_problem_data()
 
                 # Within this function we also update the mappings of ids
                 new_solutions = self.generate_new_solutions()
@@ -214,16 +223,21 @@ class HGS:
                     remaining_capacity = self.initial_capacity - used_capacity
                     capacity_ratio = remaining_capacity / self.initial_capacity
 
-                    tightness_threshold = 90  # > time steps considered acceptable for delaying
-                    capacity_threshold = 0.5 # > remaining capacity considered acceptable for delaying
+                    tightness_threshold = self.tightness_threshold  # > time steps considered acceptable for delaying
+                    capacity_threshold = self.capacity_threshold # > remaining capacity considered acceptable for delaying
 
                     # Check whether we can delay the start regarding
                     delaying = True
-                    if capacity_ratio >= capacity_threshold and min_tightness[1] >= tightness_threshold:
-                        # Get the difference to move a node into the next time slice -> doesnt have to be commited immediately
+                    if capacity_ratio >= capacity_threshold and min_tightness[1] >= tightness_threshold and vehicle.current_customer is not None:
+                        # Berechne Verzögerung bis Ende der aktuellen Slice
                         time_diff = self.current_time_slice[1] - current_time
-                        delay = time_diff
-                        self.update_projected_starting_times_one_route(route, next_action, delay)
+
+                        # --- Delay-Logging ---
+                        self.delays[vidx].append(Delay(node=vehicle.current_customer.id, at_time=current_time, duration=time_diff))
+                        # --------------------------
+
+                        # Zeiten im projected_arrival_times updaten
+                        self.update_projected_starting_times_one_route(route, next_action, time_diff)
                         pass
 
                     else:
@@ -358,15 +372,17 @@ class HGS:
 
     def adapt_routes(self, solution: Solution):
         """
-        Adapts the self.current_routes attribute using the new solution but keeping the committed nodes in order
+        Adapts the self.current_routes attribute using the new solution but keeping the committed nodes in order.
 
-        @param solution A Solution object returned from PyVRP
+        Empty routes are skipped (they will not be added to self.current_routes).
         """
         solution_routes = self.pyvrp_solution_to_org_routes(solution)
         solution_routes_remap = self.remap_routes(solution_routes)
 
-        # The solution routes should be assigned to the vehicles exactly like before now after remapping the routes -> different when we now need more vehicles
         for vidx, new_route in solution_routes_remap.items():
+            if not new_route:  # leere Routen überspringen
+                continue
+
             if new_route[:len(self.vehicle_commits_org[vidx])] == self.vehicle_commits_org[vidx]:
                 self.current_routes[vidx] = new_route
             else:
@@ -501,8 +517,22 @@ class HGS:
         """
         return obs["problem"], obs["new_requests"], obs["current_time"]
 
-    def rebuild_with_updated_problem_data(self, problem):
-        self.problem_data = _to_problem_data(problem)
+    def rebuild_with_updated_problem_data(self):
+
+        # 1. Arbeitskopie für dieses Rebuild
+        self.problem_working = copy.deepcopy(self.problem)
+
+        # 2. Delays in Arbeitskopie einarbeiten
+        for vidx, delays in self.delays.items():
+            for d in delays:
+                if d.node == 0:  # depot niemals verzögern
+                    continue
+                if d.node in self.problem_working.requests:
+                    self.problem_working.requests[d.node].service_time += d.duration
+                    print(f"[INFO] Applied delay {d.duration} to node {d.node} (veh {vidx})")
+
+        # 4. Aus Arbeitskopie die PyVRP-Daten ableiten
+        self.problem_data = _to_problem_data(self.problem_working)
         self.rng = RandomNumberGenerator(seed=self.seed)
         self.params = SolveParams()
         self.neighbours = compute_neighbours(self.problem_data, self.params.neighbourhood)
