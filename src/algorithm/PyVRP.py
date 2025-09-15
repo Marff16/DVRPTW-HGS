@@ -253,7 +253,9 @@ class PyVRP():
 
         node_lines = [f"{req.id} {int(req.customer.x)} {int(req.customer.y)}" for req in all_requests]
         demand_lines = [f"{req.id} {req.demand}" for req in all_requests]
-        time_window_lines = [f"{req.id} {int(req.time_window_start)} {int(req.time_window_end)}" for req in all_requests]
+        time_window_lines = [f"{req.id} {int(req.time_window_start)} {int(req.time_window_end)}" for req in
+                             all_requests]
+        service_time_lines = [f"{req.id} {int(req.service_time)}" for req in all_requests]
 
         txt = (
 f"""NAME : {problem.name}
@@ -261,24 +263,25 @@ TYPE : VRPTW
 DIMENSION : {len(all_requests)}
 VEHICLES : {len(problem.vehicles)}
 CAPACITY : {problem.vehicle_capacity}
-SERVICE_TIME : {list(problem.requests.values())[0].service_time}
 EDGE_WEIGHT_TYPE : EUC_2D
 NODE_COORD_SECTION
 """ + "\n".join(node_lines) + """
 DEMAND_SECTION
 """ + "\n".join(demand_lines) + """
 TIME_WINDOW_SECTION
-""" + "\n".join(time_window_lines) + f"""
+""" + "\n".join(time_window_lines) + """
+SERVICE_TIME_SECTION
+""" + "\n".join(service_time_lines) + f"""
 DEPOT_SECTION
 1
 -1
 EOF
 """)
 
-        # Store
         if filepath:
             with open(filepath, "w") as f:
                 f.write(txt)
 
         return txt
+
 
