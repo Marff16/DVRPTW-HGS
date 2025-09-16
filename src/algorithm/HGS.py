@@ -374,12 +374,16 @@ class HGS:
 
     def adapt_routes(self, solution: Solution):
         """
-        Adapts the self.current_routes attribute using the new solution but keeping the committed nodes in order.
+        Adapts the self.current_routes attribute using the new solution but keeping
+        the committed nodes in order.
 
         Empty routes are skipped (they will not be added to self.current_routes).
         """
         solution_routes = self.pyvrp_solution_to_org_routes(solution)
         solution_routes_remap = self.remap_routes(solution_routes)
+
+        # Clear previous entries completely
+        self.current_routes = {}
 
         for vidx, new_route in solution_routes_remap.items():
             if not new_route:  # leere Routen überspringen
@@ -389,7 +393,9 @@ class HGS:
                 self.current_routes[vidx] = new_route
             else:
                 raise ValueError(
-                    f"[WARNING]: There is a mismatch in the solution: {new_route} violates the commit condition!")
+                    f"[WARNING]: There is a mismatch in the solution: "
+                    f"{new_route} violates the commit condition!"
+                )
 
     def update_projected_starting_times_all_routes(self, init=False):
         """
