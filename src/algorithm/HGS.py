@@ -68,7 +68,7 @@ class HGS:
     Maintains evolutionary memory across time slices while committing subroutes.
     """
 
-    def __init__(self, problem, seed=None, p_a=0.8, stopping_criterion=1, amount_slices=50, t_cpu_time=2, iterations=1000, log_exp1=False, log_exp2=False, log_exp3=False):
+    def __init__(self, problem, seed=None, p_a=0.8, stopping_criterion=1, amount_slices=50, t_cpu_time=2, iterations=1000, tightness_threshold=30, capacity_threshold=0.4, log_exp1=False, log_exp2=False, log_exp3=False):
         """
         Initializes the HGS algorithm with problem data and solver configuration.
 
@@ -122,8 +122,8 @@ class HGS:
         self.vehicle_done_requests = {vid: [0] for vid in self.problem.vehicles}
 
         # Two threshold for delaying travel within routes -> we want to delay there start into the next time slice if we operate within the allowed thresholds
-        self.tightness_threshold = 30 # > if min tightness greater than 40 than allow delaying
-        self.capacity_threshold = 0.4 # > if remaining capacity greater than 30% of the initial than allow delaying
+        self.tightness_threshold = tightness_threshold # > if min tightness greater than the threshold -> allow delay
+        self.capacity_threshold = capacity_threshold # > if remaining capacity greater than capacity_threshold  of the initial than allow delaying
 
         # Vehicle -> Liste von Delay-Objekten
         self.delays = {vid: [] for vid in self.problem.vehicles}
@@ -1099,6 +1099,8 @@ class HGS:
         if flag == 1 and self.log_exp1:
             self.solution_log_exp1.append(entry)
         elif flag == 2 and self.log_exp2:
+            total_delay = sum(d.duration for delays in self.delays.values() for d in delays)
+            entry["total_delay"] = total_delay
             self.solution_log_exp2.append(entry)
         elif flag == 3 and self.log_exp3:
             self.solution_log_exp3.append(entry)
