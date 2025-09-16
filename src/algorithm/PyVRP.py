@@ -279,6 +279,9 @@ EOF
 """)
 
         if filepath:
+            # Create the directory if it doesn’t exist
+            os.makedirs(os.path.dirname(filepath), exist_ok=True)
+
             with open(filepath, "w") as f:
                 f.write(txt)
 

@@ -38,8 +38,11 @@ def calculate_distances(requests_dict):
     return np.round(distance_matrix, 3)
 
 
-def parse_vrptw_txt(instance_name: str) -> Problem:
+def parse_vrptw_txt(instance_name: str, is_experiment: bool = False) -> Problem:
     current_path = os.getcwd()
+
+    if is_experiment:
+        current_path = os.path.abspath(os.path.join(current_path, ".."))
     root_dir = os.path.join(current_path, "instances")
 
     root_dir = find_file(root_dir, instance_name)
@@ -48,8 +51,6 @@ def parse_vrptw_txt(instance_name: str) -> Problem:
 
     with open(root_dir, 'r') as file:
         lines = file.readlines()
-
-
 
     # Extract problem name (assumes it's in the filename or first line)
     name = lines[0].strip()

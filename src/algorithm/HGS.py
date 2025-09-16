@@ -1,6 +1,9 @@
 import copy
 import random
 import math
+import pandas as pd
+import os
+
 
 from numpy.f2py.crackfortran import beginpattern
 from pyvrp._pyvrp import ProblemData, RandomNumberGenerator, Solution
@@ -11,7 +14,7 @@ from pyvrp.search import LocalSearch, compute_neighbours
 from pyvrp.solve import SolveParams
 from pyvrp.diversity import broken_pairs_distance as bpd
 from pyvrp.crossover import selective_route_exchange as srex, ordered_crossover as ox
-from pyvrp.stop import MaxRuntime
+from pyvrp.stop import MaxRuntime, MaxIterations
 from src.helper.GeneticAlgorithmAdapted import GeneticAlgorithmAdapted
 from src.algorithm.PyVRP import PyVRP
 from dataclasses import dataclass
@@ -65,7 +68,7 @@ class HGS:
     Maintains evolutionary memory across time slices while committing subroutes.
     """
 
-    def __init__(self, problem, seed=None, t_working_day=100, amount_slices=50, t_cpu_time=2):
+    def __init__(self, problem, seed=None, p_a=0.8, stopping_criterion=1, amount_slices=50, t_cpu_time=2, iterations=1000, log_exp1=False, log_exp2=False, log_exp3=False):
         """
         Initializes the HGS algorithm with problem data and solver configuration.
 
@@ -81,6 +84,12 @@ class HGS:
         self.rng = RandomNumberGenerator(seed=seed)
         self.params = SolveParams()
         self.neighbours = compute_neighbours(self.problem_data, self.params.neighbourhood)
+
+        self.p_a = p_a
+        self.p_na = 1 - p_a
+
+        # 0 - use Iterations, 1 - use time
+        self.stopping_criterion = MaxIterations(iterations) if stopping_criterion == 0 else MaxRuntime(t_cpu_time)
 
         self.ls = LocalSearch(self.problem_data, self.rng, self.neighbours)
         for op in self.params.node_ops:
@@ -123,6 +132,17 @@ class HGS:
         self.current_solution = None
         self.current_time_slice_idx = 0
         self.current_time_slice = self.time_slices[0]
+
+        # Flags
+        self.log_exp1 = log_exp1
+        self.log_exp2 = log_exp2
+        self.log_exp3 = log_exp3
+
+        # Logger
+        self.execution_counter = 0
+        self.solution_log_exp1 = []
+        self.solution_log_exp2 = []
+        self.solution_log_exp3 = []
 
     def get_action(self, obs):
         """
@@ -173,6 +193,10 @@ class HGS:
 
                 self.current_solution = self.solver.run(stop=MaxRuntime(self.slice_cpu_time), init=True)
                 self.adapt_routes(self.current_solution.best)
+
+                if self.log_exp1:
+                    self.execution_counter += 1
+                    self.log_solution(flag=1)
 
                 self.update_projected_starting_times_all_routes()
                 self.request_storage.clear()
@@ -694,7 +718,7 @@ class HGS:
                     roll = python_rng.random()
                     chosen_vehicle = None
 
-                    if roll < 0.8:
+                    if roll < self.p_a:
                         # Prefer an active route
                         if active_idxs:
                             chosen_vehicle = python_rng.choice(active_idxs)
@@ -988,3 +1012,95 @@ class HGS:
 
                 print(f"{pos:>3}  {node:>4}  {fmt(begin):>8} {fmt(arrive):>8} {fmt(depart):>8} "
                       f"{fmt(tw_start(node)):>9} {fmt(fi):>8} {fmt(slack):>8} {status:>8}")
+
+    # -------------------------------- FOR EVAL ---------------------------------------------------
+
+    def get_summary(self, solution=None):
+        """
+        Returns key metrics for a solution (default: current best).
+        """
+        if solution is None:
+            solution = self.current_solution.best
+
+        cost = self.get_solution_cost(solution)
+        nv = len(solution.routes())  # number of vehicles
+        tardiness = self.compute_tardiness(solution)
+
+        return {
+            "cost": cost,
+            "nv": nv,
+            "tardiness": tardiness,
+        }
+
+    def compute_tardiness(self, solution):
+        """
+        Calculates total tardiness over all requests in solution.
+        """
+        tardiness = 0
+        for route in solution.routes():
+            prev = 0
+            time = 0
+            for internal_id in route:
+                req_id = self.internal_to_request_id[internal_id]
+                travel = self.problem.distance_matrix[prev][req_id]
+                time += travel
+                start_tw = self.problem.requests[req_id].time_window_start
+                if time < start_tw:
+                    time = start_tw
+                tardiness += max(0, time - self.problem.requests[req_id].time_window_end)
+                time += self.problem.requests[req_id].service_time
+                prev = req_id
+        return tardiness
+
+    def save_results(self, filepath, results):
+        """
+        Appends results dictionary to CSV.
+        """
+        df = pd.DataFrame([results])
+        if not os.path.exists(filepath):
+            df.to_csv(filepath, index=False)
+        else:
+            df.to_csv(filepath, mode="a", header=False, index=False)
+
+    def log_routes(self, solution=None):
+        """
+        Print routes in external IDs.
+        """
+        if solution is None:
+            solution = self.current_solution.best
+        for ridx, route in enumerate(solution.routes(), start=1):
+            print(f"Route {ridx}: {[self.internal_to_request_id[r] for r in route]}")
+
+    def log_solution(self, flag: int):
+        """
+        Logs current best solution depending on experiment flag.
+        flag = 1 -> exp1 log
+        flag = 2 -> exp2 log
+        flag = 3 -> exp3 log
+        """
+        best = self.current_solution.best
+        num_vehicles = len(best.routes())
+
+        # Alle Requests aus den Routen extrahieren (PyVRP-IDs → Original IDs)
+        all_requests_in_solution = [
+            self.internal_to_request_id[r]
+            for route in best.routes()
+            for r in route
+        ]
+        num_requests_in_solution = len(all_requests_in_solution)
+
+        entry = {
+            "execution": self.execution_counter,
+            "vehicles": num_vehicles,
+            "requests": num_requests_in_solution,
+            "cost": self.get_solution_cost(best),
+        }
+
+        if flag == 1 and self.log_exp1:
+            self.solution_log_exp1.append(entry)
+        elif flag == 2 and self.log_exp2:
+            self.solution_log_exp2.append(entry)
+        elif flag == 3 and self.log_exp3:
+            self.solution_log_exp3.append(entry)
+
+
