@@ -445,12 +445,12 @@ class HGS:
                     continue
                 node_delays[d.node] = node_delays.get(d.node, 0) + d.duration
 
+        commits_list = [req for v in self.vehicle_commits_org.values() for req in v["commits"]]
         for route in self.current_routes.values():
             if not route:
                 continue
 
             first_request = route[0]
-            commits_list =[req for v in self.vehicle_commits_org.values() for req in v["commits"]]
             # --- Startzeit bestimmen ---
             if init:
                 # Initialisierung: alles startet bei 0
