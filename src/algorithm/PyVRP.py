@@ -6,6 +6,7 @@ from tabulate import tabulate
 from vrplib import read_solution
 
 from pyvrp import Model, read
+from pyvrp._pyvrp import ProblemData, VehicleType
 from pyvrp.plotting import (
     plot_coordinates,
     plot_instance,
@@ -21,12 +22,63 @@ from src.problem.vehicle import Status
 
 class PyVRP():
 
+    def with_ready_times(self, data: ProblemData, problem) -> ProblemData:
+        """
+        Ersetzt die VehicleTypes in einem ProblemData durch Gruppen nach ready_time
+        aus problem.vehicles.
+        """
+        old_vt = data.vehicle_types()[0]
+
+        # Fahrzeuge nach ready_time gruppieren
+        groups: dict[int, list] = {}
+        for veh in problem.vehicles.values():
+            rt = getattr(veh, "ready_time", 0)
+            groups.setdefault(rt, []).append(veh)
+
+        new_types = []
+        for rt, vehs in groups.items():
+            vt = VehicleType(
+                num_available=len(vehs),
+                capacity=old_vt.capacity,
+                start_depot=old_vt.start_depot,
+                end_depot=old_vt.end_depot,
+                fixed_cost=old_vt.fixed_cost,
+                tw_early=rt,  # <- Ready Time hier setzen
+                tw_late=old_vt.tw_late,
+                max_duration=old_vt.max_duration,
+                max_distance=old_vt.max_distance,
+                unit_distance_cost=old_vt.unit_distance_cost,
+                unit_duration_cost=old_vt.unit_duration_cost,
+                profile=old_vt.profile,
+                start_late=old_vt.start_late,
+                initial_load=old_vt.initial_load,
+                reload_depots=old_vt.reload_depots,
+                max_reloads=old_vt.max_reloads,
+                name=f"{old_vt.name}_rt{rt}",
+            )
+            new_types.append(vt)
+
+        # Neues ProblemData mit den gepatchten VehicleTypes
+        return ProblemData(
+            clients=data.clients(),
+            depots=data.depots(),
+            vehicle_types=new_types,
+            distance_matrices=data.distance_matrices(),
+            duration_matrices=data.duration_matrices(),
+            groups=data.groups(),
+        )
+
     def __init__(self, obs, seed=None):
         self.problem = obs
         filename = f"cache/{self.problem.name}.vrp"
         self.export_to_vrptw(obs, filepath=rf"{os.path.join(os.getcwd(), filename)}")
         self.INSTANCE = read(filename, round_func="dimacs")
+        # Ready Times direkt ins ProblemData einfügen
+        self.INSTANCE_2 = self.with_ready_times(self.INSTANCE, self.problem)
+
         self.model = Model.from_data(self.INSTANCE)
+        self.model = Model.from_data(self.INSTANCE_2)
+
         self.seed = seed
         self.routes = {vehicle: [None] for vehicle in self.problem.vehicles}
         self.time_step = 0

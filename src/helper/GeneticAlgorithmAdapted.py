@@ -1,17 +1,59 @@
 import time
 
 from pyvrp.GeneticAlgorithm import GeneticAlgorithm
-from pyvrp._pyvrp import Solution
+from pyvrp._pyvrp import Solution, Route
 from pyvrp.Result import Result
 from pyvrp.Statistics import Statistics
 from pyvrp.ProgressPrinter import ProgressPrinter
 from pyvrp import crossover
+from pyvrp.search import _search
 
 class GeneticAlgorithmAdapted(GeneticAlgorithm):
-    def __init__(self, data, pm, rng, pop, ls, crossover, init, params, committed_prefixes=None):
+    def __init__(self, data, pm, rng, pop, ls, crossover, init, params, problem, committed_prefixes=None):
         super().__init__(data, pm, rng, pop, ls, crossover, init, params)
         self.committed_prefixes = committed_prefixes or {}
+        self.problem = problem
 
+    def make_prefixes(self, d: dict[int, dict]) -> dict[int, _search.VehicleCommitInfo]:
+        out = {}
+        for k, v in d.items():
+            info = _search.VehicleCommitInfo()
+            info.type = v["type"]
+            info.commits = v["commits"]
+            out[k] = info
+        return out
+
+    def _build_routes_with_vehicle_types(self, base_routes: list[list[int]]) -> list[Route]:
+        """
+        Baut aus Visits die korrekten Route-Objekte und weist dabei den passenden VehicleType zu.
+        Nutzt self.committed_prefixes[vidx]["type"].
+        """
+        routes_cpp = []
+
+        for vidx, visits in enumerate(base_routes):
+            if not visits:
+                continue
+
+            if self.committed_prefixes and vidx in self.committed_prefixes:
+                veh_type = self.committed_prefixes[vidx]["type"]
+            else:
+                # Fallback: nur ein VehicleType existiert
+                if self._data.num_vehicle_types != 1:
+                    raise RuntimeError(
+                        f"No vehicle type info for vehicle {vidx}, but data defines "
+                        f"{self._data.num_vehicle_types} vehicle types."
+                    )
+                veh_type = 0
+
+            if veh_type >= self._data.num_vehicle_types:
+                raise RuntimeError(
+                    f"veh_type={veh_type} not valid, "
+                    f"num_vehicle_types={self._data.num_vehicle_types}"
+                )
+
+            routes_cpp.append(Route(self._data, visits, veh_type))
+
+        return routes_cpp
 
     def _ensure_feasible_solution_exists(self):
         if self._pop.num_feasible() == 0:
@@ -32,7 +74,6 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
 
         while not stop(self._cost_evaluator.cost(self._best)):
             iters += 1
-
             if iters_no_improvement == self._params.num_iters_no_improvement:
                 print_progress.restart()
                 iters_no_improvement = 1
@@ -65,6 +106,7 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
             print_progress.iteration(stats)
 
         end = time.perf_counter() - start
+        print(f"We ran {iters} Iterations")
         self._ensure_feasible_solution_exists()
         res = Result(self._best, stats, iters, end)
         print_progress.end(res)
@@ -98,22 +140,26 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
         Returns a new solution where all committed prefixes (self.committed_prefixes)
         are removed from the routes. The remaining suffixes are kept.
 
+        Each entry in self.committed_prefixes has the form:
+            { vidx: {"type": int, "commits": list[int]} }
+
         For each committed prefix: search a route that starts with it.
         If none is found, raise an error.
         """
         routes: list[list[int]] = []
-        prefixes = list(self.committed_prefixes.values())  # only the prefix lists
-
         used_routes = set()
 
-        for prefix in prefixes:
-            if not prefix:  # <-- leere Prefixes überspringen
+        # 1) Handle all committed prefixes
+        for vidx, info in self.committed_prefixes.items():
+            prefix = info["commits"]
+            if not prefix:  # leere Prefixes überspringen
                 continue
 
             found = False
             for r_idx, route in enumerate(sol.routes()):
                 if r_idx in used_routes:
                     continue  # don't reuse the same route twice
+
                 if len(route) >= len(prefix) and all(route[i] == prefix[i] for i in range(len(prefix))):
                     # match found
                     suffix = [route[i] for i in range(len(prefix), len(route))]
@@ -125,15 +171,19 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
 
             if not found:
                 raise ValueError(
-                    f"[SuffixBuilder] Could not find any route starting with prefix {prefix} at iteration {iteration}. "
+                    f"[SuffixBuilder] Could not find any route starting with prefix {prefix} "
+                    f"(veh {vidx}) at iteration {iteration}."
                 )
 
-        # Also keep routes that had no committed prefix
+        # 2) Add all other routes (those without committed prefixes)
         for r_idx, route in enumerate(sol.routes()):
             if r_idx not in used_routes:
                 routes.append(list(route))
 
-        return Solution(self._data, routes)
+        # 3) Build C++ routes with vehicle types
+        routes_cpp = self._build_routes_with_vehicle_types(routes)
+        return Solution(self._data, routes_cpp)
+
 
 
 

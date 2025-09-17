@@ -360,3 +360,9 @@ class DVRPTW_Env:
 
         if len(missed_this_timestep) > 0:
             print(f"In timestep {self.current_time} you've missed requests: {missed_this_timestep}")
+
+    def conditional_round_down(self, x):
+        frac = x - math.floor(x)
+        if frac < 0.5:
+            return math.floor(x)
+        return x

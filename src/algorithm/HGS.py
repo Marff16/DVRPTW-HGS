@@ -5,8 +5,9 @@ import pandas as pd
 import os
 
 
+from pyvrp.search import _search
 from numpy.f2py.crackfortran import beginpattern
-from pyvrp._pyvrp import ProblemData, RandomNumberGenerator, Solution
+from pyvrp._pyvrp import ProblemData, RandomNumberGenerator, Solution, Route
 from src.problem.vehicle import Status
 from pyvrp.Population import Population
 from pyvrp.PenaltyManager import PenaltyManager
@@ -116,8 +117,15 @@ class HGS:
         self.projected_arrival_times.update({0: (float(self.problem.max_time - 1), 0)})
 
         self.committed_requests = set()
-        self.vehicle_commits_pyvrp = {vidx: [] for vidx in self.problem.vehicles}
-        self.vehicle_commits_org = {vidx: [] for vidx in self.problem.vehicles}
+
+        self.vehicle_commits_org = {
+            vidx: {"type": 0, "commits": []}
+            for vidx, veh in self.problem.vehicles.items()
+        }
+        self.vehicle_commits_pyvrp = {
+            vidx: {"type": 0, "commits": []}
+            for vidx, veh in self.problem.vehicles.items()
+        }
 
         self.vehicle_done_requests = {vid: [0] for vid in self.problem.vehicles}
 
@@ -161,7 +169,7 @@ class HGS:
 
             self.solver = GeneticAlgorithmAdapted(
                 self.problem_data, self.pm, self.rng, self.pop, self.ls, self.crossover,
-                init, self.params.genetic, committed_prefixes={})
+                init, self.params.genetic, problem=self.problem, committed_prefixes={})
 
             self.update_mappings(convert_ids=False)
             self.current_solution = self.solver.run(stop=MaxRuntime(self.slice_cpu_time), init=True)
@@ -186,10 +194,10 @@ class HGS:
                 # new_solutions = [Solution.make_random(self.problem_data, self.rng)
                 #         for _ in range(self.params.population.min_pop_size)]
 
-                self.ls._ls.set_committed_prefixes(self.vehicle_commits_pyvrp)
+                self.ls._ls.set_committed_prefixes(self.make_prefixes(self.vehicle_commits_pyvrp))
                 self.solver = GeneticAlgorithmAdapted(
                     self.problem_data, self.pm, self.rng, self.pop, self.ls, self.crossover,
-                    new_solutions, self.params.genetic, committed_prefixes=self.vehicle_commits_pyvrp)
+                    new_solutions, self.params.genetic, problem=self.problem, committed_prefixes=self.vehicle_commits_pyvrp)
 
                 self.current_solution = self.solver.run(stop=MaxRuntime(self.slice_cpu_time), init=True)
                 self.adapt_routes(self.current_solution.best)
@@ -248,8 +256,8 @@ class HGS:
                     remaining_capacity = self.initial_capacity - used_capacity
                     capacity_ratio = remaining_capacity / self.initial_capacity
 
-                    tightness_threshold = self.tightness_threshold  # > time steps considered acceptable for delaying
-                    capacity_threshold = self.capacity_threshold # > remaining capacity considered acceptable for delaying
+                    tightness_threshold = self.tightness_threshold = 10  # > time steps considered acceptable for delaying
+                    capacity_threshold = self.capacity_threshold = 1000 # > remaining capacity considered acceptable for delaying
 
                     # Check whether we can delay the start regarding
                     delaying = True
@@ -289,9 +297,9 @@ class HGS:
                     # If we travel towards the next request we also fix the position of the request in our driving history
                     request = self.problem.requests[next_action] if next_action != 0 else self.problem.depot
                     request.is_committed = True
-                    if request.id not in self.vehicle_commits_org.values():
-                        self.vehicle_commits_pyvrp[vidx].append(self.request_id_to_internal[next_action])
-                        self.vehicle_commits_org[vidx].append(next_action)
+                    if request.id not in self.vehicle_commits_org[vidx]["commits"]:
+                        self.vehicle_commits_pyvrp[vidx]["commits"].append(self.request_id_to_internal[next_action])
+                        self.vehicle_commits_org[vidx]["commits"].append(next_action)
             else:
                 pass
 
@@ -359,8 +367,9 @@ class HGS:
         used_new_ids = set()
 
         # 1. Handle committed prefixes
-        for vid_org, prefix in self.vehicle_commits_org.items():
-            if not prefix:  # empty prefix -> skip for now
+        for vid_org, info in self.vehicle_commits_org.items():
+            prefix = info["commits"]
+            if not prefix:
                 continue
 
             found_id = None
@@ -413,7 +422,7 @@ class HGS:
             if not new_route:  # leere Routen überspringen
                 continue
 
-            if new_route[:len(self.vehicle_commits_org[vidx])] == self.vehicle_commits_org[vidx]:
+            if new_route[:len(self.vehicle_commits_org[vidx]["commits"])] == self.vehicle_commits_org[vidx]["commits"]:
                 self.current_routes[vidx] = new_route
             else:
                 raise ValueError(
@@ -441,7 +450,15 @@ class HGS:
                 continue
 
             first_request = route[0]
-            time = 0 if init else self.projected_arrival_times[first_request][0]
+
+            if init:
+                time = 0
+            else:
+                if first_request in self.projected_arrival_times:
+                    time = self.projected_arrival_times[first_request][0]
+                else:
+                    # Fallback: wenn noch nicht vorhanden → aktuelle Zeitscheibe
+                    time = self.current_time_slice[0]
 
             prev = data.depot.id
             for request in route:
@@ -556,8 +573,8 @@ class HGS:
                 else:
                     break
 
-            self.vehicle_commits_pyvrp[vidx] = [self.request_id_to_internal[req_id] for req_id in committed]
-            self.vehicle_commits_org[vidx] = committed
+            self.vehicle_commits_pyvrp[vidx]["commits"] = [self.request_id_to_internal[req_id] for req_id in committed]
+            self.vehicle_commits_org[vidx]["commits"] = committed
 
     def update_time_slice(self):
         """
@@ -577,6 +594,10 @@ class HGS:
         return obs["problem"], obs["new_requests"], obs["current_time"]
 
     def rebuild_with_updated_problem_data(self):
+
+        for vidx, veh in self.problem.vehicles.items():
+            if self.vehicle_commits_org[vidx]["commits"] == []:  # alle Fahrzeuge, die noch nicht aktiv sind
+                veh.ready_time = self.current_time_slice[0]
 
         # 1. Arbeitskopie für dieses Rebuild
         self.problem_working = copy.deepcopy(self.problem)
@@ -607,63 +628,43 @@ class HGS:
 
         self.crossover = srex if self.problem_data.num_vehicles > 1 else ox
 
-    def get_top_solutions(self, n: int = 5) -> list[Solution]:
+        # --- NEU: Mapping ready_time → vehicle_type ---
+        sorted_vehicles = sorted(
+            self.problem.vehicles.items(), key=lambda kv: kv[1].ready_time
+        )
+
+        current_type = -1
+        last_ready = None
+        for vidx, veh in sorted_vehicles:
+            if last_ready is None or veh.ready_time != last_ready:
+                current_type += 1
+                last_ready = veh.ready_time
+
+            # Update type in both commit dicts
+            self.vehicle_commits_org[vidx]["type"] = current_type
+            self.vehicle_commits_pyvrp[vidx]["type"] = current_type
+
+    def build_solution_with_ready_times(self, base_routes: list[list[int]]) -> Solution:
         """
-        Returns the top-n feasible solutions that also match committed customer prefixes.
-        Ensures that returned solutions are unique by route structure.
-
-        @param n Number of top feasible solutions to retrieve
-        @return List of top-n feasible Solution instances1
+        Baut eine PyVRP-Solution aus base_routes, wobei VehicleTypes über
+        den type in Commits zugeordnet werden (Mapping aus rebuild_with_updated_problem_data).
         """
+        routes_cpp = []
+        for vidx, visits in enumerate(base_routes):
+            if not visits:
+                continue
 
-        def is_prefix_in_route(route: list[int], prefix: list[int]) -> bool:
-            if not prefix:
-                return True
-            it = iter(route)
-            return all(c in it for c in prefix)
+            veh_type = self.vehicle_commits_pyvrp[vidx]["type"]
 
-        def routes_signature(routes: list[list[int]]) -> tuple[tuple[int]]:
-            """Helper to create a hashable signature from routes for uniqueness."""
-            return tuple(sorted(tuple(route) for route in routes))
+            if veh_type >= self.problem_data.num_vehicle_types:
+                raise RuntimeError(
+                    f"veh_type={veh_type} not valid, "
+                    f"num_vehicle_types={self.problem_data.num_vehicle_types}"
+                )
 
-        feasible = [copy.deepcopy(sol) for sol in self.pop if sol.is_feasible()]
-        feasible.sort(key=lambda sol: self.get_solution_cost(sol))
+            routes_cpp.append(Route(self.problem_data, visits, veh_type))
 
-        committed_feasible = []
-        seen_signatures = set()
-
-        for sol in feasible:
-            matched_routes = {}
-            used_route_indices = set()
-
-            for vehicle_idx, prefix in self.vehicle_commits_pyvrp.items():
-                if not prefix:
-                    continue  # Skip vehicles with no committed prefix
-                for r_idx, route in enumerate(sol.routes()):
-                    if r_idx in used_route_indices:
-                        continue
-                    if is_prefix_in_route(route, prefix):
-                        matched_routes[vehicle_idx] = route
-                        used_route_indices.add(r_idx)
-                        break
-                else:
-                    break
-            else:
-                reordered = [matched_routes.get(i, []) for i in range(len(sol.routes()))]
-                signature = routes_signature(reordered)
-                if signature in seen_signatures:
-                    continue  # skip duplicates
-                seen_signatures.add(signature)
-
-                # Prevent empty routes because Solution.cpp doesn't accept them within solutions
-                routes_no_empty = [route for route in reordered if route]
-                solution = Solution(self.problem_data, routes_no_empty)
-                committed_feasible.append(solution)
-
-            if len(committed_feasible) == n:
-                break
-
-        return committed_feasible
+        return Solution(self.problem_data, routes_cpp)
 
     def generate_new_solutions(self) -> list[Solution]:
         """
@@ -694,16 +695,16 @@ class HGS:
                 base_routes: list[list[int]] = [[] for _ in range(num_vehicles)]
 
                 if self.vehicle_commits_pyvrp:
-                    for vidx, prefix in self.vehicle_commits_pyvrp.items():
+                    for vidx, info in self.vehicle_commits_pyvrp.items():
+                        prefix = info["commits"]
                         if 0 <= vidx < num_vehicles and prefix:
-                            # Copy the prefix (not the original reference)
                             base_routes[vidx] = list(prefix)
 
                 # --- 2) Determine unassigned requests ---
                 committed: set[int] = set()
                 if self.vehicle_commits_pyvrp:
-                    for prefix in self.vehicle_commits_pyvrp.values():
-                        committed.update(prefix)
+                    for info in self.vehicle_commits_pyvrp.values():
+                        committed.update(info["commits"])
 
                 unassigned_requests = list(all_requests - committed)
 
@@ -763,7 +764,7 @@ class HGS:
                             raise RuntimeError(f"Duplicate client {c} detected before building Solution")
                         seen.add(c)
 
-                solution = Solution(self.problem_data, non_empty_routes)
+                solution = self.build_solution_with_ready_times(base_routes)
                 random_solutions.append(solution)
 
 
@@ -817,8 +818,11 @@ class HGS:
 
         if convert_ids:
             self.vehicle_commits_pyvrp = {
-                vidx: [self.request_id_to_internal[req_id] for req_id in commits] if commits else []
-                for vidx, commits in self.vehicle_commits_org.items()
+                vidx: {
+                    "type": info["type"],
+                    "commits": [self.request_id_to_internal[req_id] for req_id in info["commits"]]
+                }
+                for vidx, info in self.vehicle_commits_org.items()
             }
 
     def org_routes_to_pyvrp_solution(self, routes: dict) -> Solution:
@@ -845,7 +849,8 @@ class HGS:
         used_routes = set()
 
         # Match routes to vehicles by committed prefixes
-        for vehicle_idx, committed_pyvrp in self.vehicle_commits_pyvrp.items():
+        for vehicle_idx, info in self.vehicle_commits_pyvrp.items():
+            committed_pyvrp = info["commits"]
             if not committed_pyvrp:
                 continue
             for route_idx, route in enumerate(pyvrp_routes):
@@ -858,7 +863,7 @@ class HGS:
 
         # Assign remaining routes to vehicles without commits
         remaining_routes = [i for i in range(len(pyvrp_routes)) if i not in used_routes]
-        vehicles_no_commits = [v for v, c in self.vehicle_commits_pyvrp.items() if not c]
+        vehicles_no_commits = [v for v, info in self.vehicle_commits_pyvrp.items() if not info["commits"]]
 
         for i, route_idx in enumerate(remaining_routes):
             if i < len(vehicles_no_commits):
@@ -1105,4 +1110,11 @@ class HGS:
         elif flag == 3 and self.log_exp3:
             self.solution_log_exp3.append(entry)
 
-
+    def make_prefixes(self, d: dict[int, dict]) -> dict[int, _search.VehicleCommitInfo]:
+        out = {}
+        for k, v in d.items():
+            info = _search.VehicleCommitInfo()
+            info.type = v["type"]
+            info.commits = v["commits"]
+            out[k] = info
+        return out

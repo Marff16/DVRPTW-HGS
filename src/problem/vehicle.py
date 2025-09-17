@@ -25,6 +25,7 @@ class Vehicle:
     done_customers: List[Customer] = field(default_factory=list)
     current_customer: Customer = None
     timestamp_deployed: float = 0.0
+    ready_time: float = 0.0
     time_driven: float = 0.0
     time_served: float = 0.0
     time_waited: float = 0.0
