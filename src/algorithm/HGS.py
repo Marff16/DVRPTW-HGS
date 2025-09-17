@@ -450,15 +450,18 @@ class HGS:
                 continue
 
             first_request = route[0]
-
+            commits_list =[req for v in self.vehicle_commits_org.values() for req in v["commits"]]
+            # --- Startzeit bestimmen ---
             if init:
+                # Initialisierung: alles startet bei 0
                 time = 0
+            elif first_request in commits_list:
+                # Falls der erste Knoten ein committed Prefix ist → nehme seine gespeicherte Zeit
+                time = self.projected_arrival_times.get(first_request, (self.current_time_slice[0],))[0]
             else:
-                if first_request in self.projected_arrival_times:
-                    time = self.projected_arrival_times[first_request][0]
-                else:
-                    # Fallback: wenn noch nicht vorhanden → aktuelle Zeitscheibe
-                    time = self.current_time_slice[0]
+                # Alle anderen Fälle starten von der aktuellen Zeitscheibe
+                time = self.current_time_slice[0]
+            # ----------------------------
 
             prev = data.depot.id
             for request in route:
