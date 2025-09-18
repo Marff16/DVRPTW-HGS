@@ -43,7 +43,7 @@ class PyVRP():
                 start_depot=old_vt.start_depot,
                 end_depot=old_vt.end_depot,
                 fixed_cost=old_vt.fixed_cost,
-                tw_early=rt,  # <- Ready Time hier setzen
+                tw_early=rt * 10,  # <- Ready Time hier setzen, wegen DIMACS * 10
                 tw_late=old_vt.tw_late,
                 max_duration=old_vt.max_duration,
                 max_distance=old_vt.max_distance,
