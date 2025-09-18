@@ -97,6 +97,7 @@ def run_instance(
             "runtime": round(end - start, 1),
             "finished": len(env.finished_requests),
             "missed": len(env.missed_requests),
+            "solution_routes": hgs.current_routes,
         })
 
         # Logs je nach Flag
