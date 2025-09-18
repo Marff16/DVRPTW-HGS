@@ -1,4 +1,5 @@
 import time
+import numpy as np
 
 from pyvrp.GeneticAlgorithm import GeneticAlgorithm
 from pyvrp._pyvrp import Solution, Route
@@ -9,10 +10,16 @@ from pyvrp import crossover
 from pyvrp.search import _search
 
 class GeneticAlgorithmAdapted(GeneticAlgorithm):
-    def __init__(self, data, pm, rng, pop, ls, crossover, init, params, problem, committed_prefixes=None):
+    def __init__(self, data, pm, rng, pop, ls, crossover, init, params, problem, track_iterations = False, committed_prefixes=None):
         super().__init__(data, pm, rng, pop, ls, crossover, init, params)
         self.committed_prefixes = committed_prefixes or {}
         self.problem = problem
+
+        # Nur aktivieren, wenn gewünscht
+        self.track_iterations = track_iterations
+        if self.track_iterations:
+            self.iterations_results_vehicles = []
+            self.iterations_results_costs = []
 
     def make_prefixes(self, d: dict[int, dict]) -> dict[int, _search.VehicleCommitInfo]:
         out = {}
@@ -104,6 +111,12 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
 
             stats.collect_from(self._pop, self._cost_evaluator)
             print_progress.iteration(stats)
+
+            # ---- Iterations-Tracking ----
+            if self.track_iterations:
+                if iters % 5 ==0:
+                    self.iterations_results_vehicles.append({"iters": iters, "num_vehicles": new_best})
+                    self.iterations_results_costs.append({"iters": iters, "sol_cost": new_best})
 
         end = time.perf_counter() - start
         print(f"We ran {iters} Iterations")

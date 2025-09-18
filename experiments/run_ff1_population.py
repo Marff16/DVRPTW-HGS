@@ -23,7 +23,7 @@ if __name__ == "__main__":
     ]
     seeds = [42]
     p_as = [0.8]
-    iterations = [500]
+    iterations = [800]
 
     all_results = []
 

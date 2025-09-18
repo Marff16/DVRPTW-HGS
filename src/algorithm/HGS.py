@@ -145,6 +145,9 @@ class HGS:
         self.log_exp1 = log_exp1
         self.log_exp2 = log_exp2
         self.log_exp3 = log_exp3
+        self.history = {}  # speichert Run-Ergebnisse über alle Zeitscheiben von exp1
+        self.stopping_criterion = MaxIterations(iterations) if self.log_exp1 else MaxRuntime(t_cpu_time)
+        print(f"\nUsing stopping criterion MaxIterations of {iterations}\n") if self.log_exp1 else print(f"\nUsing stopping criterion MaxRuntime of {t_cpu_time} seconds\n")
 
         # Logger
         self.execution_counter = 0
@@ -169,10 +172,13 @@ class HGS:
 
             self.solver = GeneticAlgorithmAdapted(
                 self.problem_data, self.pm, self.rng, self.pop, self.ls, self.crossover,
-                init, self.params.genetic, problem=self.problem, committed_prefixes={})
+                init, self.params.genetic, track_iterations=self.log_exp1, problem=self.problem, committed_prefixes={})
 
             self.update_mappings(convert_ids=False)
             self.current_solution = self.solver.run(stop=MaxRuntime(self.slice_cpu_time), init=True)
+            if self.log_exp1:
+                self.store_iteration_info()
+
             self.store_routes(self.current_solution.best)
 
             self.update_projected_starting_times_all_routes(init=True)
@@ -197,13 +203,14 @@ class HGS:
                 self.ls._ls.set_committed_prefixes(self.make_prefixes(self.vehicle_commits_pyvrp))
                 self.solver = GeneticAlgorithmAdapted(
                     self.problem_data, self.pm, self.rng, self.pop, self.ls, self.crossover,
-                    new_solutions, self.params.genetic, problem=self.problem, committed_prefixes=self.vehicle_commits_pyvrp)
+                    new_solutions, self.params.genetic, track_iterations=self.log_exp1, problem=self.problem, committed_prefixes=self.vehicle_commits_pyvrp)
 
                 self.current_solution = self.solver.run(stop=MaxRuntime(self.slice_cpu_time), init=True)
                 self.adapt_routes(self.current_solution.best)
 
                 if self.log_exp1:
                     self.execution_counter += 1
+                    self.store_iteration_info()
                     self.log_solution(flag=1)
 
                 self.update_projected_starting_times_all_routes()
@@ -1115,6 +1122,12 @@ class HGS:
             self.solution_log_exp2.append(entry)
         elif flag == 3 and self.log_exp3:
             self.solution_log_exp3.append(entry)
+
+    def store_iteration_info(self):
+        self.history[self.execution_counter] = {
+        "iterations_results_costs": getattr(self.solver, "iterations_results_costs", []),
+        "iterations_results_vehicles": getattr(self.solver, "iterations_results_vehicles", []),
+    }
 
     def make_prefixes(self, d: dict[int, dict]) -> dict[int, _search.VehicleCommitInfo]:
         out = {}
