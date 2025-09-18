@@ -45,8 +45,9 @@ class DVRPTW_Env:
         infos = {}
 
         # Update the travel_history
+        pure_actions = {vid: info["next_action"] for vid, info in actions.items()}
         if self.render_on:
-            for index, action in actions.items():
+            for index, action in pure_actions.items():
                 if action is not None:
                     self.travel_history[index].append(action)
 
@@ -117,249 +118,179 @@ class DVRPTW_Env:
             plt.show()
         plt.close()
 
-    def get_vehicle_time(self, vehicle):
-        """Calculate current vehicle time as float"""
-        return vehicle.timestamp_deployed + vehicle.time_waited + vehicle.time_driven + vehicle.time_served
-
     def update_observation(self, actions):
-        self.current_time += 1.0
-        self.current_requests = self.problem.requests
+        # Zeit schreitet in 10er-Schritten
+        for i in range(10):
+            self.current_time += 1
+            self.current_requests = self.problem.requests
 
-        # Process each vehicle
-        for vehicle in self.current_vehicles.values():
-            current_vehicle_time = self.get_vehicle_time(vehicle)
+            for vehicle in self.current_vehicles.values():
+                request_id = actions.get(vehicle.id)["next_action"]
+                projected_times = actions.get(vehicle.id)["projected_times"]
 
-            if vehicle.current_status == Status.IDLE:
-                request_id = actions.get(vehicle.id)
-                if request_id is not None:
-                    # Activate vehicle if needed
-                    if not vehicle.is_active:
-                        vehicle.is_active = True
-                        vehicle.was_used = True
-                        vehicle.timestamp_deployed = self.current_time - 1.0
-                        current_vehicle_time = vehicle.timestamp_deployed
+                # Point of time where we planned to drive towards the request
+                planned_start = projected_times[0] if projected_times is not None else None
 
-                    # Get destination
-                    if request_id == 0:
-                        request = self.problem.depot
+                if vehicle.current_status == Status.IDLE:
+                    if planned_start == self.current_time - 1:
+                        if request_id is None:
+                            if vehicle.is_active:
+                                vehicle.time_waited += 1
+                            continue
+
+                        if not vehicle.is_active:
+                            vehicle.is_active = True
+                            vehicle.was_used = True
+                            vehicle.timestamp_deployed = planned_start
+
+                        request = self.problem.depot if request_id == 0 else self.problem.requests[request_id]
                         customer = request.customer
-                    else:
-                        request = self.problem.requests[request_id]
-                        customer = request.customer
-                    vehicle.current_customer = request.customer
+                        vehicle.current_customer = customer
 
-                    # Calculate travel distance and time
-                    distance = math.sqrt((vehicle.x - customer.x) ** 2 + (vehicle.y - customer.y) ** 2)
-                    travel_time = max(distance, 1.0)  # Minimum travel time of 1.0
+                        dx, dy = vehicle.x - customer.x, vehicle.y - customer.y
+                        distance = math.sqrt(dx * dx + dy * dy)
+                        travel_time = max(int(math.floor(distance * 10)), 10)
 
-                    # It could happen that right here that: self.current_time - current_vehicle_time > 1.
-                    # If thats the case then a distance=time_driven where self.current_time - (current_vehicle_time + time_driven) < 0 would be problematic -> go into service mode immediately
-
-                    if current_vehicle_time + travel_time < self.current_time:
-                        # Store trip information - not necessary here
-                        self.vehicle_trip_info[vehicle.id] = {
-                            "start_x": vehicle.x,
-                            "start_y": vehicle.y,
-                            "end_x": customer.x,
-                            "end_y": customer.y,
-                            "start_time": current_vehicle_time,
-                            "travel_time": travel_time
+                        arrival_time = self.current_time + travel_time - 1
+                        self.vehicle_arrival_time[vehicle.id] = {
+                            "request_id": request_id,
+                            "arrival_time": arrival_time,
                         }
 
-                        # We immediately arrive
-                        vehicle.x = customer.x
-                        vehicle.y = customer.y
-
-                        # Immediately increase the vehicle.time_driven by travel_time (distance) and thus current_vehicle_time
-                        vehicle.time_driven += travel_time
-                        current_vehicle_time += travel_time
-
-                        if self.current_time >= request.time_window_start and self.current_time <= request.time_window_end:
-                            # Within time window
-                            if request_id == 0:
-                                vehicle.current_status = Status.DONE
-                                vehicle.is_active = False
-                            else:
-                                # Start service
-                                service_time = request.service_time
-                                if current_vehicle_time >= request.time_window_start:
-                                    service_end_time = current_vehicle_time + service_time
-                                else:
-                                    service_end_time = self.current_time + service_time
-
-                                self.vehicle_service_time[vehicle.id] = {
-                                    "request_id": request_id,
-                                    "service_end_time": service_end_time
-                                }
-                                vehicle.time_served += service_time
-                                vehicle.current_status = Status.SERVICE
-
-                        elif self.current_time < request.time_window_start:
-                            # Too early - wait
-                            self.vehicle_to_request[vehicle.id] = {"vehicle_id": vehicle.id, "request_id": request_id}
-                            self.request_to_vehicle[request_id] = {"vehicle_id": vehicle.id, "request_id": request_id}
-                            vehicle.current_status = Status.WAITING
-
-                        else:
-                            # Too late - missed request
-                            vehicle.current_status = Status.IDLE
-                            if request_id not in self.missed_requests and request_id != 0:
-                                self.missed_requests.append(request_id)
-                                request.is_active = False
-                                request.is_missed = True
-                                print(f"In timestep {self.current_time} you've missed requests: [{request_id}]")
-                    else:
-                        # Store trip information
-                        self.vehicle_trip_info[vehicle.id] = {
-                            "start_x": vehicle.x,
-                            "start_y": vehicle.y,
-                            "end_x": customer.x,
-                            "end_y": customer.y,
-                            "start_time": current_vehicle_time,
-                            "travel_time": travel_time
-                        }
-
-                        # Set vehicle coordinates to nan during travel
-                        vehicle.x = float('nan')
-                        vehicle.y = float('nan')
-
-                        # Update status and mappings
                         vehicle.current_status = Status.DRIVING
                         vehicle.current_customer = None
+                        vehicle.x, vehicle.y = float("nan"), float("nan")
 
                         self.vehicle_to_request[vehicle.id] = {"vehicle_id": vehicle.id, "request_id": request_id}
                         self.request_to_vehicle[request_id] = {"vehicle_id": vehicle.id, "request_id": request_id}
 
-                        # Store arrival information
-                        arrival_time = current_vehicle_time + travel_time
-                        self.vehicle_arrival_time[vehicle.id] = {
-                            "request_id": request_id,
-                            "arrival_time": arrival_time
-                        }
+                        vehicle.time_driven += distance
 
-                        # Add travel time
-                        vehicle.time_driven += travel_time
+                    elif request_id is not None:
+                        # In this case the projected arrival time is in the past (max 1 step which is no problem but it needs to be handled)
+                        # This only happens within a route not at the very beginning
 
-                else:
-                    if vehicle.is_active:
-                        vehicle.time_waited += 1
+                        request = self.problem.depot if request_id == 0 else self.problem.requests[request_id]
+                        customer = request.customer
 
-            elif vehicle.current_status == Status.DRIVING:
-                # Check if arrived
-                arrival_info = self.vehicle_arrival_time[vehicle.id]
-                arrival_time = arrival_info["arrival_time"]
+                        dx, dy = vehicle.x - customer.x, vehicle.y - customer.y
+                        distance = math.sqrt(dx * dx + dy * dy)
+                        travel_time = max(int(math.floor(distance * 10)), 10)
 
-                if self.current_time >= arrival_time:
-                    # Vehicle has arrived
-                    request_id = self.vehicle_to_request[vehicle.id]["request_id"]
+                        arrival_time = planned_start + travel_time - 1
 
-                    if request_id == 0:
-                        request = self.problem.depot
-                    else:
-                        request = self.current_requests[request_id]
+                        if arrival_time < self.current_time:
+                            if arrival_time + 1 == self.current_time:
+                                print(f"[WARNING]: Distance from Customer {vehicle.current_customer.id}: {vehicle.current_customer} to {request_id}: {request.customer} is {distance} -> Direct service")
 
-                    # Set vehicle position to destination
-                    trip_info = self.vehicle_trip_info[vehicle.id]
-                    vehicle.x = trip_info["end_x"]
-                    vehicle.y = trip_info["end_y"]
-                    vehicle.current_customer = request.customer
+                                vehicle.x = request.customer.x
+                                vehicle.y = request.customer.y
+                                vehicle.current_customer = request.customer
 
-                    # Check time window
-                    if self.current_time >= request.time_window_start and self.current_time <= request.time_window_end:
-                        # Within time window
+                                if request_id == 0:
+                                    vehicle.current_status = Status.DONE
+                                    vehicle.is_active = False
+                                else:
+                                    service_time = request.service_time * 10
+                                    service_end_time = self.current_time + service_time
+                                    self.vehicle_service_time[vehicle.id] = {
+                                        "request_id": request_id,
+                                        "service_end_time": service_end_time,
+                                    }
+                                    vehicle.time_served += service_time
+                                    vehicle.current_status = Status.SERVICE
+                            else:
+                                raise ValueError("[ERROR]: This can only happen if distance != 1.")
+
+                        else:
+                            self.vehicle_arrival_time[vehicle.id] = {
+                                "request_id": request_id,
+                                "arrival_time": arrival_time,
+                            }
+
+                            vehicle.current_status = Status.DRIVING
+                            vehicle.current_customer = None
+                            vehicle.x, vehicle.y = float("nan"), float("nan")
+
+                            self.vehicle_to_request[vehicle.id] = {"vehicle_id": vehicle.id, "request_id": request_id}
+                            self.request_to_vehicle[request_id] = {"vehicle_id": vehicle.id, "request_id": request_id}
+
+                            vehicle.time_driven += distance
+
+
+                elif vehicle.current_status == Status.DRIVING:
+                    arrival_info = self.vehicle_arrival_time[vehicle.id]
+                    arrival_time = arrival_info["arrival_time"]
+
+                    if self.current_time >= arrival_time:
+                        request_id = self.vehicle_to_request[vehicle.id]["request_id"]
+                        request = self.problem.depot if request_id == 0 else self.current_requests[request_id]
+
+                        vehicle.x = request.customer.x
+                        vehicle.y = request.customer.y
+                        vehicle.current_customer = request.customer
+
                         if request_id == 0:
                             vehicle.current_status = Status.DONE
                             vehicle.is_active = False
                         else:
-                            # Start service
-                            service_time = request.service_time
-                            if current_vehicle_time >= request.time_window_start:
-                                service_end_time = current_vehicle_time + service_time
-                            else:
-                                service_end_time = self.current_time + service_time
-
+                            service_time = request.service_time * 10
+                            service_end_time = self.current_time + service_time
                             self.vehicle_service_time[vehicle.id] = {
                                 "request_id": request_id,
-                                "service_end_time": service_end_time
+                                "service_end_time": service_end_time,
                             }
                             vehicle.time_served += service_time
                             vehicle.current_status = Status.SERVICE
 
-                    elif self.current_time < request.time_window_start:
-                        # Too early - wait
-                        vehicle.current_status = Status.WAITING
+                elif vehicle.current_status == Status.WAITING:
+                    vehicle.time_waited += 10
+                    request_id = self.vehicle_to_request[vehicle.id]["request_id"]
+                    request = self.current_requests[request_id]
 
-                    else:
-                        # Too late - missed request
-                        vehicle.current_status = Status.IDLE
-                        if request_id not in self.missed_requests and request_id != 0:
-                            self.missed_requests.append(request_id)
+                    if self.current_time >= request.time_window_start * 10:
+                        service_time = request.service_time * 10
+                        self.vehicle_service_time[vehicle.id] = {
+                            "request_id": request_id,
+                            "service_end_time": self.current_time + service_time,
+                        }
+                        vehicle.time_served += service_time
+                        vehicle.current_status = Status.SERVICE
+
+                elif vehicle.current_status == Status.SERVICE:
+                    service_info = self.vehicle_service_time[vehicle.id]
+                    service_end_time = service_info["service_end_time"]
+
+                    if self.current_time >= service_end_time:
+                        request_id = service_info["request_id"]
+                        if request_id != 0:
+                            request = self.problem.requests[request_id]
                             request.is_active = False
-                            request.is_missed = True
-                            print(f"In timestep {self.current_time} you've missed requests: [{request_id}]")
+                            request.is_done = True
+                            self.finished_requests.append(request_id)
+                            vehicle.done_customers.append(request.customer)
+                            vehicle.capacity -= request.demand
 
-            elif vehicle.current_status == Status.WAITING:
-                # Check if can start service
-                vehicle.time_waited += 1.0
-
-                request_id = self.vehicle_to_request[vehicle.id]["request_id"]
-                request = self.current_requests[request_id]
-
-                if self.current_time >= request.time_window_start and self.current_time <= request.time_window_end:
-                    # Add vehicle_waiting time if self.current_time > current_vehicle_time after waiting 1 time unit
-                    v_time = self.get_vehicle_time(vehicle)
-                    time_to_add = self.current_time - v_time if self.current_time >= v_time else v_time
-                    vehicle.time_waited += time_to_add
-
-                    # Can start service
-                    service_time = request.service_time
-                    self.vehicle_service_time[vehicle.id] = {
-                        "request_id": request_id,
-                        "service_end_time": self.current_time + service_time
-                    }
-                    vehicle.time_served += service_time
-                    vehicle.current_status = Status.SERVICE
-
-            elif vehicle.current_status == Status.SERVICE:
-                # Check if service completed
-                service_info = self.vehicle_service_time[vehicle.id]
-                service_end_time = service_info["service_end_time"]
-
-                if self.current_time >= service_end_time:
-                    # Service completed
-                    request_id = service_info["request_id"]
-                    vehicle.done_customers.append(self.problem.requests[request_id].customer)
-                    if request_id != 0:
                         vehicle.current_status = Status.IDLE
-                        self.finished_requests.append(request_id)
-                        request = self.problem.requests[request_id]
+
+                elif vehicle.current_status == Status.DONE:
+                    pass
+
+            # Missed Requests prüfen
+            missed_this_timestep = []
+            for request in self.problem.requests.values():
+                done_deadline = (request.time_window_end * 10) + (request.service_time * 10)
+                if (
+                        done_deadline < self.current_time or done_deadline > self.problem.max_time * 10
+                ) and not request.is_done and not request.is_missed:
+                    if request.id and request.is_active:
+                        missed_this_timestep.append(request.id)
+                        self.missed_requests.append(request.id)
                         request.is_active = False
-                        request.is_done = True
-                        # print(f"Request #{request.id} delivered at {self.current_time}.")
+                        request.is_missed = True
 
-                        # Reduce capacity
-                        vehicle.capacity -= request.demand
-                    else:
-                        vehicle.current_status = Status.IDLE
-
-            elif vehicle.current_status == Status.DONE:
-                # Vehicle is done - no action needed
-                pass
-
-        # Check for missed requests
-        missed_this_timestep = []
-        for request in self.problem.requests.values():
-            done_deadline = request.time_window_end + request.service_time
-            if (
-                    done_deadline < self.current_time or done_deadline > self.problem.max_time) and not request.is_done and not request.is_missed:
-                if request.id and request.is_active:
-                    missed_this_timestep.append(request.id)
-                    self.missed_requests.append(request.id)
-                    request.is_active = False
-                    request.is_missed = True
-
-        if len(missed_this_timestep) > 0:
-            print(f"In timestep {self.current_time} you've missed requests: {missed_this_timestep}")
+            if missed_this_timestep:
+                print(f"In timestep {self.current_time} you've missed requests: {missed_this_timestep}")
 
     def conditional_round_down(self, x):
         frac = x - math.floor(x)

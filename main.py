@@ -121,9 +121,9 @@ Options are:
     print(f"Missed Deliveries: {len(missed_requests)}")
     print(f"Elapsed time: {end - start:.2f} seconds")
     print(f"All Cargo was delivered or missed at: {done}/{current_problem.max_time} time steps")
-    total_time_travelled = sum(vehicle.time_driven for vehicle in env.current_vehicles.values())
-    print(f"Complete time travelled: {round(total_time_travelled, 2)}")
-    amount_vehicles_used = sum(1 for vehicle in env.current_vehicles.values() if vehicle.was_used)
+    total_time_travelled = round(policy.get_summary(policy.current_solution.best)["cost"],2)
+    amount_vehicles_used = policy.get_summary(policy.current_solution.best)["nv"]
+    print(f"Complete time travelled: {total_time_travelled}")
     print(f"Amount vehicles used: {amount_vehicles_used}")
 
     if render == True and render_mode == "video":
