@@ -80,7 +80,57 @@ if __name__ == "__main__":
         return all_commits
 
 
-    # Ordner für Ergebnisse im aktuellen Verzeichnis des Skripts
+    import json
+
+
+    def export_result_to_json(result):
+        """
+        Exportiert ein PyVRP Result-Objekt in ein kompaktes JSON-Format,
+        das direkt für Plotting geeignet ist.
+        """
+        summary = result["summary"]
+
+        # logs ist eine Liste von Dicts -> zu einem Dict zusammenführen
+        logs_combined = {}
+        if isinstance(result["logs"], list):
+            for d in result["logs"]:
+                logs_combined.update(d)
+        else:
+            logs_combined = result["logs"]
+
+        json_obj = {
+            "problem": summary.get("problem"),
+            "seed": summary.get("seed"),
+            "parameters": {
+                "p_a": summary.get("p_a"),
+                "p_na": summary.get("p_na"),
+                "tightness_threshold": summary.get("tightness_threshold"),
+                "capacity_threshold": summary.get("capacity_threshold"),
+                "iterations": summary.get("iterations"),
+            },
+            "final_solution": {
+                "cost": summary.get("solution_cost"),
+                "num_vehicles": summary.get("solution_num_vehicles"),
+            },
+            "logs": {
+                "costs": [
+                    {"iters": entry["iters"], "cost": entry["sol_cost"]}
+                    for entry in logs_combined.get("iterations_results_costs", [])
+                ],
+                "vehicles": [
+                    {"iters": entry["iters"], "num_vehicles": entry["num_vehicles"]}
+                    for entry in logs_combined.get("iterations_results_vehicles", [])
+                ],
+                "feasible": [
+                    {"iters": entry["iters"], "feasible": entry["feasible"]}
+                    for entry in logs_combined.get("iterations_results_feasible", [])
+                ],
+            },
+        }
+
+        return json_obj
+
+
     base_dir = os.path.dirname(os.path.abspath(__file__))
     results_dir = os.path.join(base_dir, "results")
     os.makedirs(results_dir, exist_ok=True)
@@ -99,11 +149,14 @@ if __name__ == "__main__":
         "rc202-0.0_nv25.txt",
     ]
 
-    seed = 42
-    p_as = [0.8]
+    problem_files = [
+        "r103-0.0_nv25.txt"
+    ]
 
-    commit_levels = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
-    commit_levels = [0.1]
+    seed = 42
+    p_as = [0.8, 0.5, 0.2]
+
+    commit_levels = [0.1, 0.2, 0.3, 0.5, 0.75]
     iterations = 2000
 
     all_initial_results = []
@@ -135,10 +188,14 @@ if __name__ == "__main__":
                         log_exp1=True,
                         commits=current_commits,
                     )
-                    all_results.append(result)
+                    relevant_result = export_result_to_json(result)
+                    # Zusatz: commit_level und p_a für Plot identifizieren
+                    relevant_result["commit_level"] = commit_level
+                    relevant_result["parameters"]["p_a"] = p_a
+                    all_results.append(relevant_result)
 
-    # Am Ende alles einmalig in JSON schreiben
-    with open(outpath, "w") as f:
-        json.dump(all_results, f, indent=2)
+    #  Alles in eine Datei dumpen
+    with open(outpath, "w", encoding="utf-8") as f:
+        json.dump(all_results, f, indent=2, ensure_ascii=False)
 
-    print(f"[DONE] Results saved to {outpath}")
+    print(f"[DONE] {len(all_results)} results saved to {outpath}")
