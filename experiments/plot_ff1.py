@@ -1,4 +1,4 @@
-# plot_results.py
+# plot_ff1.py
 
 import json
 import os
@@ -22,6 +22,7 @@ def group_results(all_results):
     grouped = defaultdict(lambda: defaultdict(list))
     for res in all_results:
         problem = res["problem"]
+        print(problem)
         commit_level = res.get("commit_level", 0.0)
         grouped[problem][commit_level].append(res)
     return grouped
@@ -99,7 +100,7 @@ def plot_results(all_results, outdir="plots"):
             plt.gca().yaxis.set_major_locator(ticker.MultipleLocator(1))
             plt.tight_layout()
             plt.savefig(
-                os.path.join(outdir, f"{problem}_cl{commit_level}_vehicles_{timestamp}.png")
+                os.path.join(outdir, f"{problem}_cl{commit_level}_vehicles_{timestamp}.pdf")
             )
             plt.close()
 
@@ -153,7 +154,7 @@ def plot_results(all_results, outdir="plots"):
             plt.gca().yaxis.set_major_locator(ticker.MaxNLocator(nbins=15))
             plt.tight_layout()
             plt.savefig(
-                os.path.join(outdir, f"{problem}_cl{commit_level}_costs_{timestamp}.png")
+                os.path.join(outdir, f"{problem}_cl{commit_level}_costs_{timestamp}.pdf")
             )
             plt.close()
 
