@@ -269,16 +269,14 @@ class HGS:
                     capacity_ratio = remaining_capacity / self.initial_capacity
 
                     # thresholds
-                    time_threshold = math.floor(self.time_threshold * (self.current_time_slice[1] - self.current_time_slice[0]))
-                    capacity_threshold = self.capacity_threshold = 1000
+                    time_threshold_value = math.floor(self.time_threshold * (self.current_time_slice[1] - self.current_time_slice[0]))
+                    capacity_threshold = self.capacity_threshold = 0.0
 
                     delaying = True
-                    if capacity_ratio >= capacity_threshold and min_tightness[1] >= time_threshold and vehicle.current_customer is not None:
+                    if capacity_ratio >= capacity_threshold and min_tightness[1] >= time_threshold_value and vehicle.current_customer is not None:
                         time_diff = self.current_time_slice[1] - current_time
-                        self.delays[vidx].append(
-                            Delay(node=vehicle.current_customer.id, at_time=current_time, duration=time_diff))
-                        print(
-                            f"[INFO] Vehicle {vidx}: delaying start from {vehicle.current_customer.id} at t={current_time} by {time_diff}")
+                        self.delays[vidx].append(Delay(node=vehicle.current_customer.id, at_time=current_time, duration=time_diff))
+                        print(f"[INFO] Vehicle {vidx}: delaying start from {vehicle.current_customer.id} at t={current_time} by {time_diff}")
                         self.update_projected_starting_times_one_route(route, next_action, time_diff)
                     else:
                         # --- DIMACS integerisierte Startzeit ---
@@ -327,7 +325,7 @@ class HGS:
             route_tightness = []
             for req_id in route:
                 arrival_time = self.projected_arrival_times[req_id][1] / 10
-                route_tightness.append((req_id, round(data.requests[req_id].time_window_end - arrival_time, 2)))
+                route_tightness.append((req_id, round(data.requests[req_id].time_window_end - arrival_time,1)))
             solution_tightness[route_id] = route_tightness
         return solution_tightness
 
@@ -535,9 +533,9 @@ class HGS:
                     arrival_time = time
                     time = max(time, data.requests[request].time_window_start)
 
-                    if time > data.requests[request].time_window_end:
+                    if time > data.requests[request].time_window_end*10:
                         raise RuntimeError(
-                            f"[ERROR]: Tried to delay request {request} to {time} although fi is {data.requests[request].time_window_end}."
+                            f"[ERROR]: Tried to delay request {request} to {int(time/10)} although fi is {data.requests[request].time_window_end}."
                         )
 
                     time += int(math.floor(data.requests[request].service_time * 10))
