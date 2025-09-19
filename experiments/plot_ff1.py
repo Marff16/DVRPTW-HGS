@@ -6,6 +6,8 @@ import sys
 import matplotlib.pyplot as plt
 from collections import defaultdict
 import itertools
+from datetime import datetime
+import matplotlib.ticker as ticker
 
 
 def load_results(filepath):
@@ -42,6 +44,9 @@ def plot_results(all_results, outdir="plots"):
             param_colors[param_key] = next(color_cycle)
         return param_colors[param_key]
 
+    # aktuelle Uhrzeit für Dateinamen
+    timestamp = datetime.now().strftime("%H%M%S")
+
     for problem, commit_dict in grouped.items():
         for commit_level, results in commit_dict.items():
             # --- Plot 1: Vehicles ---
@@ -53,20 +58,37 @@ def plot_results(all_results, outdir="plots"):
                 y = [entry["num_vehicles"] for entry in res["logs"]["vehicles"]]
                 feas = [entry["feasible"] for entry in res["logs"]["feasible"]]
 
-                for xi, yi, fi in zip(x, y, feas):
-                    edge = "black" if not fi else "none"
-                    plt.scatter(
-                        xi, yi, color=color, edgecolors=edge, label=key if xi == x[0] else ""
-                    )
+                # nur feasible Punkte behalten
+                x = [xi for xi, fi in zip(x, feas) if fi]
+                y = [yi for yi, fi in zip(y, feas) if fi]
+
+                if not x:  # keine feasible Punkte
+                    continue
+
+                plt.plot(x, y, color=color, label=key, alpha=0.9)
 
             plt.xlabel("Iteration")
             plt.ylabel("Number of Vehicles")
             plt.title(f"{problem} - Commit Level {commit_level} - Vehicles")
             plt.legend()
             plt.grid(True, alpha=0.3)
+
+            # feinere Achsen-Auflösung
+            plt.gca().xaxis.set_major_locator(ticker.MaxNLocator(nbins=15))
+            plt.gca().yaxis.set_major_locator(ticker.MaxNLocator(nbins=15))
+
             plt.tight_layout()
-            plt.savefig(os.path.join(outdir, f"{problem}_cl{commit_level}_vehicles.png"))
+            plt.savefig(
+                os.path.join(outdir, f"{problem}_cl{commit_level}_vehicles_{timestamp}.png")
+            )
             plt.close()
+
+            # determine the global maximum iteration for this commit_level/problem
+            max_iters = 0
+            for res in results:
+                xs = [entry["iters"] for entry in res["logs"]["costs"]]
+                if xs:
+                    max_iters = max(max_iters, max(xs))
 
             # --- Plot 2: Costs ---
             plt.figure(figsize=(8, 5))
@@ -77,13 +99,21 @@ def plot_results(all_results, outdir="plots"):
                 y = [entry["cost"] for entry in res["logs"]["costs"]]
                 feas = [entry["feasible"] for entry in res["logs"]["feasible"]]
 
-                for xi, yi, fi in zip(x, y, feas):
-                    edge = "black" if not fi else "none"
-                    plt.scatter(
-                        xi, yi, color=color, edgecolors=edge, label=key if xi == x[0] else ""
-                    )
+                # only feasible
+                x = [xi for xi, fi in zip(x, feas) if fi]
+                y = [yi for yi, fi in zip(y, feas) if fi]
 
-                # horizontale Linie = finale Lösungskosten
+                if not x:
+                    continue
+
+                # extend last point to max_iters
+                if x[-1] < max_iters:
+                    x.append(max_iters)
+                    y.append(y[-1])
+
+                plt.step(x, y, where="post", color=color, label=key, alpha=0.9)
+
+                # horizontal line for final solution cost
                 optimal = res["final_solution"]["cost"]
                 plt.axhline(optimal, linestyle="--", color=color, alpha=0.5)
 
@@ -92,8 +122,14 @@ def plot_results(all_results, outdir="plots"):
             plt.title(f"{problem} - Commit Level {commit_level} - Costs")
             plt.legend()
             plt.grid(True, alpha=0.3)
+
+            plt.gca().xaxis.set_major_locator(ticker.MaxNLocator(nbins=15))
+            plt.gca().yaxis.set_major_locator(ticker.MaxNLocator(nbins=15))
+
             plt.tight_layout()
-            plt.savefig(os.path.join(outdir, f"{problem}_cl{commit_level}_costs.png"))
+            plt.savefig(
+                os.path.join(outdir, f"{problem}_cl{commit_level}_costs_{timestamp}.png")
+            )
             plt.close()
 
     print(f"Plots saved in {outdir}/")

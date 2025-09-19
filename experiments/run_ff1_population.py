@@ -14,6 +14,9 @@ if __name__ == "__main__":
 
     import random
 
+    import math
+    import random
+
 
     def calculate_commits(commit_levels, results, seed):
         """
@@ -44,9 +47,9 @@ if __name__ == "__main__":
                 inst_commit = {}
                 committed_count = 0
 
-                # für jede Route ein zufälliges Prefix wählen
+                # zufällige Reihenfolge, um Bias zu vermeiden
                 route_ids = list(inst_routes.keys())
-                rng.shuffle(route_ids)  # Shuffle Reihenfolge, um Bias zu vermeiden
+                rng.shuffle(route_ids)
 
                 for ridx in route_ids:
                     route = inst_routes[ridx]
@@ -59,13 +62,13 @@ if __name__ == "__main__":
                         inst_commit[ridx] = []
                         continue
 
-                    # Obergrenze: nicht mehr als die Route-Länge oder das Restkontingent
-                    max_prefix = min(len(route), remaining)
+                    # Obergrenze: Hälfte der Route (aufgerundet), aber nicht mehr als verbleibend
+                    max_prefix = min(math.ceil(len(route) / 1.5), remaining)
 
-                    # Zieh eine zufällige Länge (0 .. max_prefix)
+                    # mindestens 0, höchstens max_prefix
                     prefix_len = rng.randint(0, max_prefix)
-
                     prefix = route[:prefix_len]
+
                     inst_commit[ridx] = prefix
                     committed_count += len(prefix)
 
@@ -154,24 +157,29 @@ if __name__ == "__main__":
     ]
 
     seed = 42
-    p_as = [0.8, 0.5, 0.2]
+    p_as = [1.0, 0.8, 0.5, 0.2, 0.0]
 
     commit_levels = [0.1, 0.2, 0.3, 0.5, 0.75]
-    iterations = 2000
+    iterations = 2500
 
     all_initial_results = []
     all_initial_solution_values = []
+
     # First calculate best solution
+    # store initial solutions by problem name
+    initial_solutions = {}
     for problem in problem_files:
         result = run_instance(
             problem_file=problem,
             seed=seed,
-            iterations=2000,
+            iterations=iterations,
             p_a=0.8,
             log_exp1=False  # <-- Flag für Experiment 1
         )
         all_initial_results.append(result["summary"]["solution_routes"])
-        all_initial_solution_values.append((result["summary"]["solution_cost"], result["summary"]["solution_num_vehicles"]))
+        initial_cost = result["summary"]["solution_cost"]
+        initial_veh = result["summary"]["solution_num_vehicles"]
+        initial_solutions[problem] = (initial_cost, initial_veh)
 
     all_results = []
     commits = calculate_commits(commit_levels, all_initial_results, seed)
@@ -183,7 +191,7 @@ if __name__ == "__main__":
                     result = run_instance(
                         problem_file=problem,
                         seed=seed,
-                        iterations=1500,
+                        iterations=iterations,
                         p_a=p_a,
                         log_exp1=True,
                         commits=current_commits,
@@ -192,6 +200,12 @@ if __name__ == "__main__":
                     # Zusatz: commit_level und p_a für Plot identifizieren
                     relevant_result["commit_level"] = commit_level
                     relevant_result["parameters"]["p_a"] = p_a
+
+                    # overwrite with initial values (important!)
+                    init_cost, init_veh = initial_solutions[problem]
+                    relevant_result["final_solution"]["cost"] = init_cost
+                    relevant_result["final_solution"]["num_vehicles"] = init_veh
+
                     all_results.append(relevant_result)
 
     #  Alles in eine Datei dumpen
