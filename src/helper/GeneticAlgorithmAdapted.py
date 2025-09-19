@@ -20,6 +20,7 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
         if self.track_iterations:
             self.iterations_results_vehicles = []
             self.iterations_results_costs = []
+            self.iterations_results_feasible = []
 
     def make_prefixes(self, d: dict[int, dict]) -> dict[int, _search.VehicleCommitInfo]:
         out = {}
@@ -115,8 +116,9 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
             # ---- Iterations-Tracking ----
             if self.track_iterations:
                 if iters % 5 ==0:
-                    self.iterations_results_vehicles.append({"iters": iters, "num_vehicles": new_best})
-                    self.iterations_results_costs.append({"iters": iters, "sol_cost": new_best})
+                    self.iterations_results_feasible.append({"iters": iters, "feasible": self._best.is_feasible()})
+                    self.iterations_results_vehicles.append({"iters": iters, "num_vehicles": self._best.num_trips()})
+                    self.iterations_results_costs.append({"iters": iters, "sol_cost": self._best.distance_cost()/10})
 
         end = time.perf_counter() - start
         print(f"We ran {iters} Iterations")
