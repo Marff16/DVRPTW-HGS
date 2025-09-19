@@ -174,6 +174,7 @@ class HGS:
                 # This is only for exp1 -> init_commits will be {} in any other case
                 self.create_complete_commits()
                 init = self.generate_new_solutions()
+                self.ls._ls.set_committed_prefixes(self.make_prefixes(self.init_commits))
 
             else:
                 init = [Solution.make_random(self.problem_data, self.rng)
@@ -1155,12 +1156,13 @@ class HGS:
         if not self.init_commits:
             return
 
+        self.init_commits = dict(sorted(self.init_commits.items()))
+
         complete_commits = {
             vidx: {"type": 0, "commits": list(commits)}
             for vidx, commits in sorted(self.init_commits.items())
         }
 
-        # Update self.init_commits
         self.init_commits = complete_commits
 
         # Assign as copies
