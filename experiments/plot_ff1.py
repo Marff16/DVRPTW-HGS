@@ -32,6 +32,38 @@ def get_param_key(res):
     return f"p_a={res['parameters']['p_a']}, p_na={res['parameters'].get('p_na')}"
 
 
+def find_last_change(results, log_key, value_key):
+    """
+    Findet den letzten Iterationspunkt, an dem sich ein Wert geändert hat.
+    results: Liste der Result-Dicts
+    log_key: z.B. "vehicles" oder "costs"
+    value_key: z.B. "num_vehicles" oder "cost"
+    """
+    last_change = 0
+    for res in results:
+        entries = res["logs"][log_key]
+        if not entries:
+            continue
+
+        xs = [e["iters"] for e in entries]
+        ys = [e[value_key] for e in entries]
+        feas = [e["feasible"] for e in res["logs"]["feasible"]]
+
+        xs = [xi for xi, fi in zip(xs, feas) if fi]
+        ys = [yi for yi, fi in zip(ys, feas) if fi]
+
+        if len(xs) < 2:
+            continue
+
+        prev = ys[0]
+        for xi, yi in zip(xs[1:], ys[1:]):
+            if yi != prev:   # Änderung erkannt
+                last_change = max(last_change, xi)
+            prev = yi
+
+    return last_change
+
+
 def plot_results(all_results, outdir="plots"):
     os.makedirs(outdir, exist_ok=True)
 
@@ -53,13 +85,6 @@ def plot_results(all_results, outdir="plots"):
             # ------------------------
             # Plot 1: Vehicles
             # ------------------------
-            # max_iters bestimmen
-            max_iters = 0
-            for res in results:
-                xs = [entry["iters"] for entry in res["logs"]["vehicles"]]
-                if xs:
-                    max_iters = max(max_iters, max(xs))
-
             plt.figure(figsize=(8, 5))
             for res in results:
                 key = get_param_key(res)
@@ -75,11 +100,6 @@ def plot_results(all_results, outdir="plots"):
                 if not x:
                     continue
 
-                # extend bis max_iters
-                if x[-1] < max_iters:
-                    x.append(max_iters)
-                    y.append(y[-1])
-
                 plt.step(x, y, where="post", color=color, label=key, alpha=0.9)
 
                 # horizontale Linie für finale Fahrzeuganzahl (Baseline)
@@ -89,15 +109,23 @@ def plot_results(all_results, outdir="plots"):
             plt.xlabel("Iteration")
             plt.ylabel("Number of Vehicles")
             plt.title(f"{problem} - Commit Level {commit_level*100}% - Vehicles")
-            plt.legend(
-                loc="upper center",
-                bbox_to_anchor=(0.5, -0.15),
-                ncol=2,  # mehrere Spalten, wenn viele Parameter
-                frameon=True
-            )
+            handles, labels = plt.gca().get_legend_handles_labels()
+            if handles:
+                plt.legend(
+                    loc="upper center",
+                    bbox_to_anchor=(0.5, -0.15),
+                    ncol=2,
+                    frameon=True
+                )
             plt.grid(True, alpha=0.3)
             plt.gca().xaxis.set_major_locator(ticker.MaxNLocator(nbins=15))
             plt.gca().yaxis.set_major_locator(ticker.MultipleLocator(1))
+
+            # x-Achse auf letzten Änderungszeitpunkt beschränken
+            xmax_data = find_last_change(results, "vehicles", "num_vehicles")
+            if xmax_data > 0:
+                plt.xlim(left=0, right=xmax_data * 1.05)
+
             plt.tight_layout()
             plt.savefig(
                 os.path.join(outdir, f"{problem}_cl{commit_level}_vehicles_{timestamp}.pdf")
@@ -107,13 +135,6 @@ def plot_results(all_results, outdir="plots"):
             # ------------------------
             # Plot 2: Costs
             # ------------------------
-            # max_iters bestimmen
-            max_iters = 0
-            for res in results:
-                xs = [entry["iters"] for entry in res["logs"]["costs"]]
-                if xs:
-                    max_iters = max(max_iters, max(xs))
-
             plt.figure(figsize=(8, 5))
             for res in results:
                 key = get_param_key(res)
@@ -129,11 +150,6 @@ def plot_results(all_results, outdir="plots"):
                 if not x:
                     continue
 
-                # extend bis max_iters
-                if x[-1] < max_iters:
-                    x.append(max_iters)
-                    y.append(y[-1])
-
                 plt.step(x, y, where="post", color=color, label=key, alpha=0.9)
 
                 # horizontale Linie für finale Lösungskosten
@@ -143,15 +159,23 @@ def plot_results(all_results, outdir="plots"):
             plt.xlabel("Iteration")
             plt.ylabel("Solution Cost")
             plt.title(f"{problem} - Commit Level {commit_level*100}% - Costs")
-            plt.legend(
-                loc="upper center",
-                bbox_to_anchor=(0.5, -0.15),
-                ncol=2,  # mehrere Spalten, wenn viele Parameter
-                frameon=True
-            )
+            handles, labels = plt.gca().get_legend_handles_labels()
+            if handles:
+                plt.legend(
+                    loc="upper center",
+                    bbox_to_anchor=(0.5, -0.15),
+                    ncol=2,
+                    frameon=True
+                )
             plt.grid(True, alpha=0.3)
             plt.gca().xaxis.set_major_locator(ticker.MaxNLocator(nbins=15))
             plt.gca().yaxis.set_major_locator(ticker.MaxNLocator(nbins=15))
+
+            # x-Achse auf letzten Änderungszeitpunkt beschränken
+            xmax_data = find_last_change(results, "costs", "cost")
+            if xmax_data > 0:
+                plt.xlim(left=0, right=xmax_data * 1.05)
+
             plt.tight_layout()
             plt.savefig(
                 os.path.join(outdir, f"{problem}_cl{commit_level}_costs_{timestamp}.pdf")
