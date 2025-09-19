@@ -121,8 +121,8 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
                 # Only track if something changes
                 if (
                     not self.iterations_results_vehicles or
-                    num_trips != self.iterations_results_vehicles[-1]["num_vehicles"] or
-                    sol_cost != self.iterations_results_costs[-1]["sol_cost"] or
+                    num_trips <= self.iterations_results_vehicles[-1]["num_vehicles"] or
+                    sol_cost <= self.iterations_results_costs[-1]["sol_cost"] or
                     is_feasible != self.iterations_results_feasible[-1]["feasible"]
                 ):
 

@@ -49,7 +49,16 @@ def plot_results(all_results, outdir="plots"):
 
     for problem, commit_dict in grouped.items():
         for commit_level, results in commit_dict.items():
-            # --- Plot 1: Vehicles ---
+            # ------------------------
+            # Plot 1: Vehicles
+            # ------------------------
+            # max_iters bestimmen
+            max_iters = 0
+            for res in results:
+                xs = [entry["iters"] for entry in res["logs"]["vehicles"]]
+                if xs:
+                    max_iters = max(max_iters, max(xs))
+
             plt.figure(figsize=(8, 5))
             for res in results:
                 key = get_param_key(res)
@@ -58,39 +67,47 @@ def plot_results(all_results, outdir="plots"):
                 y = [entry["num_vehicles"] for entry in res["logs"]["vehicles"]]
                 feas = [entry["feasible"] for entry in res["logs"]["feasible"]]
 
-                # nur feasible Punkte behalten
+                # nur feasible behalten
                 x = [xi for xi, fi in zip(x, feas) if fi]
                 y = [yi for yi, fi in zip(y, feas) if fi]
 
-                if not x:  # keine feasible Punkte
+                if not x:
                     continue
 
-                plt.plot(x, y, color=color, label=key, alpha=0.9)
+                # extend bis max_iters
+                if x[-1] < max_iters:
+                    x.append(max_iters)
+                    y.append(y[-1])
+
+                plt.step(x, y, where="post", color=color, label=key, alpha=0.9)
+
+                # horizontale Linie für finale Fahrzeuganzahl (Baseline)
+                optimal_nv = res["final_solution"]["num_vehicles"]
+                plt.axhline(optimal_nv, linestyle="--", color=color, alpha=0.5)
 
             plt.xlabel("Iteration")
             plt.ylabel("Number of Vehicles")
-            plt.title(f"{problem} - Commit Level {commit_level} - Vehicles")
+            plt.title(f"{problem} - Commit Level {commit_level*100}% - Vehicles")
             plt.legend()
             plt.grid(True, alpha=0.3)
-
-            # feinere Achsen-Auflösung
             plt.gca().xaxis.set_major_locator(ticker.MaxNLocator(nbins=15))
-            plt.gca().yaxis.set_major_locator(ticker.MaxNLocator(nbins=15))
-
+            plt.gca().yaxis.set_major_locator(ticker.MultipleLocator(1))
             plt.tight_layout()
             plt.savefig(
                 os.path.join(outdir, f"{problem}_cl{commit_level}_vehicles_{timestamp}.png")
             )
             plt.close()
 
-            # determine the global maximum iteration for this commit_level/problem
+            # ------------------------
+            # Plot 2: Costs
+            # ------------------------
+            # max_iters bestimmen
             max_iters = 0
             for res in results:
                 xs = [entry["iters"] for entry in res["logs"]["costs"]]
                 if xs:
                     max_iters = max(max_iters, max(xs))
 
-            # --- Plot 2: Costs ---
             plt.figure(figsize=(8, 5))
             for res in results:
                 key = get_param_key(res)
@@ -99,33 +116,31 @@ def plot_results(all_results, outdir="plots"):
                 y = [entry["cost"] for entry in res["logs"]["costs"]]
                 feas = [entry["feasible"] for entry in res["logs"]["feasible"]]
 
-                # only feasible
+                # nur feasible behalten
                 x = [xi for xi, fi in zip(x, feas) if fi]
                 y = [yi for yi, fi in zip(y, feas) if fi]
 
                 if not x:
                     continue
 
-                # extend last point to max_iters
+                # extend bis max_iters
                 if x[-1] < max_iters:
                     x.append(max_iters)
                     y.append(y[-1])
 
                 plt.step(x, y, where="post", color=color, label=key, alpha=0.9)
 
-                # horizontal line for final solution cost
+                # horizontale Linie für finale Lösungskosten
                 optimal = res["final_solution"]["cost"]
                 plt.axhline(optimal, linestyle="--", color=color, alpha=0.5)
 
             plt.xlabel("Iteration")
             plt.ylabel("Solution Cost")
-            plt.title(f"{problem} - Commit Level {commit_level} - Costs")
+            plt.title(f"{problem} - Commit Level {commit_level*100}% - Costs")
             plt.legend()
             plt.grid(True, alpha=0.3)
-
             plt.gca().xaxis.set_major_locator(ticker.MaxNLocator(nbins=15))
             plt.gca().yaxis.set_major_locator(ticker.MaxNLocator(nbins=15))
-
             plt.tight_layout()
             plt.savefig(
                 os.path.join(outdir, f"{problem}_cl{commit_level}_costs_{timestamp}.png")
