@@ -17,6 +17,7 @@ def run_instance(
     log_exp3=False,
     tightness_threshold=30,
     capacity_threshold=0.4,
+    commits=None,
 ):
     """
     Runs a single experiment instance with HGS.
@@ -52,6 +53,7 @@ def run_instance(
             log_exp3=log_exp3,
             tightness_threshold=tightness_threshold,
             capacity_threshold=capacity_threshold,
+            init_commits=commits,
         )
 
         # Environment

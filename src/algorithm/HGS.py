@@ -69,7 +69,7 @@ class HGS:
     Maintains evolutionary memory across time slices while committing subroutes.
     """
 
-    def __init__(self, problem, seed=None, p_a=0.8, stopping_criterion=1, amount_slices=50, t_cpu_time=2, iterations=1000, tightness_threshold=30, capacity_threshold=0.4, log_exp1=False, log_exp2=False, log_exp3=False):
+    def __init__(self, problem, seed=None, p_a=0.8, stopping_criterion=1, amount_slices=50, t_cpu_time=2, iterations=1000, tightness_threshold=30, capacity_threshold=0.4, log_exp1=False, init_commits=None, log_exp2=False, log_exp3=False):
         """
         Initializes the HGS algorithm with problem data and solver configuration.
 
@@ -146,6 +146,8 @@ class HGS:
         self.log_exp2 = log_exp2
         self.log_exp3 = log_exp3
         self.history = {}  # speichert Run-Ergebnisse über alle Zeitscheiben von exp1
+        self.init_commits = init_commits if init_commits is not None else {}
+
         self.stopping_criterion = MaxIterations(iterations) if self.log_exp1 else MaxRuntime(t_cpu_time)
         print(f"\nUsing stopping criterion MaxIterations of {iterations}\n") if self.log_exp1 else print(f"\nUsing stopping criterion MaxRuntime of {t_cpu_time} seconds\n")
 
@@ -167,12 +169,19 @@ class HGS:
         self.request_storage.extend(new_requests.items())
 
         if current_time == 0:
-            init = [Solution.make_random(self.problem_data, self.rng)
-                    for _ in range(self.params.population.min_pop_size)]
+
+            if self.init_commits != {}:
+                # This is only for exp1 -> init_commits will be {} in any other case
+                self.create_complete_commits()
+                init = self.generate_new_solutions()
+
+            else:
+                init = [Solution.make_random(self.problem_data, self.rng)
+                        for _ in range(self.params.population.min_pop_size)]
 
             self.solver = GeneticAlgorithmAdapted(
                 self.problem_data, self.pm, self.rng, self.pop, self.ls, self.crossover,
-                init, self.params.genetic, track_iterations=self.log_exp1, problem=self.problem, committed_prefixes={})
+                init, self.params.genetic, track_iterations=self.log_exp1, problem=self.problem, committed_prefixes=self.init_commits)
 
             self.update_mappings(convert_ids=False)
             self.current_solution = self.solver.run(stop=MaxRuntime(self.slice_cpu_time), init=True)
@@ -1137,3 +1146,26 @@ class HGS:
             info.commits = v["commits"]
             out[k] = info
         return out
+
+    def create_complete_commits(self):
+        """
+        Wraps all values in self.init_commits into dicts with {"type": 0, "commits": [...]},
+        sorts by vehicle index, and assigns to vehicle_commits_org and vehicle_commits_pyvrp.
+        """
+        if not self.init_commits:
+            return
+
+        complete_commits = {
+            vidx: {"type": 0, "commits": list(commits)}
+            for vidx, commits in sorted(self.init_commits.items())
+        }
+
+        # Update self.init_commits
+        self.init_commits = complete_commits
+
+        # Assign as copies
+        self.vehicle_commits_org = {k: v.copy() for k, v in complete_commits.items()}
+        self.vehicle_commits_pyvrp = {k: v.copy() for k, v in complete_commits.items()}
+
+
+
