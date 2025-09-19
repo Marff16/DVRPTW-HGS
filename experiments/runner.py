@@ -15,7 +15,7 @@ def run_instance(
     log_exp1=False,
     log_exp2=False,
     log_exp3=False,
-    tightness_threshold=30,
+    time_threshold=30,
     capacity_threshold=0.4,
     commits=None,
 ):
@@ -28,7 +28,7 @@ def run_instance(
         iterations: Anzahl Iterationen
         p_a: Aktivitäts-Wahrscheinlichkeit (exp1)
         log_exp1, log_exp2, log_exp3: Flags für Experimente
-        tightness_threshold, capacity_threshold: Schwellenwerte (exp2/3)
+        time_threshold, capacity_threshold: Schwellenwerte (exp2/3)
 
     Returns:
         dict mit summary und logs (oder error-Info falls Exception)
@@ -51,7 +51,7 @@ def run_instance(
             log_exp1=log_exp1,
             log_exp2=log_exp2,
             log_exp3=log_exp3,
-            tightness_threshold=tightness_threshold,
+            time_threshold=time_threshold,
             capacity_threshold=capacity_threshold,
             init_commits=commits,
         )
