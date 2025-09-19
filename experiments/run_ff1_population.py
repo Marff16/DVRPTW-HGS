@@ -107,7 +107,7 @@ if __name__ == "__main__":
     iterations = 2000
 
     all_initial_results = []
-
+    all_initial_solution_values = []
     # First calculate best solution
     for problem in problem_files[:2]:
         result = run_instance(
@@ -118,6 +118,7 @@ if __name__ == "__main__":
             log_exp1=False  # <-- Flag für Experiment 1
         )
         all_initial_results.append(result["summary"]["solution_routes"])
+        all_initial_solution_values.append((result["summary"]["solution_cost"], result["summary"]["solution_num_vehicles"]))
 
     all_results = []
     commits = calculate_commits(commit_levels, all_initial_results, seed)

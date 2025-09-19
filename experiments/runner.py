@@ -100,6 +100,8 @@ def run_instance(
             "finished": len(env.finished_requests),
             "missed": len(env.missed_requests),
             "solution_routes": hgs.current_routes,
+            "solution_cost": hgs.current_solution.best.distance_cost()/10,
+            "solution_num_vehicles": hgs.current_solution.best.num_trips(),
         })
 
         # Logs je nach Flag

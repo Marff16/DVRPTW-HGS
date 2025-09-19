@@ -185,7 +185,7 @@ class HGS:
                 init, self.params.genetic, track_iterations=self.log_exp1, problem=self.problem, committed_prefixes=self.init_commits)
 
             self.update_mappings(convert_ids=False)
-            self.current_solution = self.solver.run(stop=MaxRuntime(self.slice_cpu_time), init=True)
+            self.current_solution = self.solver.run(stop=copy.deepcopy(self.stopping_criterion), init=True)
             if self.log_exp1:
                 self.store_iteration_info()
 
@@ -215,7 +215,7 @@ class HGS:
                     self.problem_data, self.pm, self.rng, self.pop, self.ls, self.crossover,
                     new_solutions, self.params.genetic, track_iterations=self.log_exp1, problem=self.problem, committed_prefixes=self.vehicle_commits_pyvrp)
 
-                self.current_solution = self.solver.run(stop=MaxRuntime(self.slice_cpu_time), init=True)
+                self.current_solution = self.solver.run(stop=copy.deepcopy(self.stopping_criterion), init=True)
                 self.adapt_routes(self.current_solution.best)
 
                 if self.log_exp1:
@@ -1150,24 +1150,39 @@ class HGS:
 
     def create_complete_commits(self):
         """
-        Wraps all values in self.init_commits into dicts with {"type": 0, "commits": [...]},
-        sorts by vehicle index, and assigns to vehicle_commits_org and vehicle_commits_pyvrp.
+        Creates a dict with vehicles starting at 0, all initialised as {"type": 0, "commits": []}.
+        Then fills the first free vehicles with the non-empty commits from self.init_commits.
+        Finally assigns the structure to vehicle_commits_org and vehicle_commits_pyvrp.
         """
         if not self.init_commits:
             return
 
-        self.init_commits = dict(sorted(self.init_commits.items()))
+        # Sort input commits
+        sorted_commits = dict(sorted(self.init_commits.items()))
 
+        # How many vehicles do we have? (max key + 1)
+        n_vehicles = max(sorted_commits.keys()) + 1
+
+        # Start with all empty commits
         complete_commits = {
-            vidx: {"type": 0, "commits": list(commits)}
-            for vidx, commits in sorted(self.init_commits.items())
+            vidx: {"type": 0, "commits": []} for vidx in range(n_vehicles)
         }
 
+        # Fill the first free slots with actual commits
+        insert_idx = 0
+        for _, commits in sorted_commits.items():
+            if commits:  # only non-empty ones
+                # find next free vehicle slot
+                while complete_commits[insert_idx]["commits"]:
+                    insert_idx += 1
+                complete_commits[insert_idx]["commits"] = list(commits)
+
+        # Save
         self.init_commits = complete_commits
 
-        # Assign as copies
-        self.vehicle_commits_org = {k: v.copy() for k, v in complete_commits.items()}
-        self.vehicle_commits_pyvrp = {k: v.copy() for k, v in complete_commits.items()}
+        self.vehicle_commits_org = copy.deepcopy(complete_commits)
+        self.vehicle_commits_pyvrp = copy.deepcopy(complete_commits)
+
 
 
 
