@@ -88,7 +88,12 @@ def plot_results(all_results, outdir="plots"):
             plt.xlabel("Iteration")
             plt.ylabel("Number of Vehicles")
             plt.title(f"{problem} - Commit Level {commit_level*100}% - Vehicles")
-            plt.legend()
+            plt.legend(
+                loc="upper center",
+                bbox_to_anchor=(0.5, -0.15),
+                ncol=2,  # mehrere Spalten, wenn viele Parameter
+                frameon=True
+            )
             plt.grid(True, alpha=0.3)
             plt.gca().xaxis.set_major_locator(ticker.MaxNLocator(nbins=15))
             plt.gca().yaxis.set_major_locator(ticker.MultipleLocator(1))
@@ -137,7 +142,12 @@ def plot_results(all_results, outdir="plots"):
             plt.xlabel("Iteration")
             plt.ylabel("Solution Cost")
             plt.title(f"{problem} - Commit Level {commit_level*100}% - Costs")
-            plt.legend()
+            plt.legend(
+                loc="upper center",
+                bbox_to_anchor=(0.5, -0.15),
+                ncol=2,  # mehrere Spalten, wenn viele Parameter
+                frameon=True
+            )
             plt.grid(True, alpha=0.3)
             plt.gca().xaxis.set_major_locator(ticker.MaxNLocator(nbins=15))
             plt.gca().yaxis.set_major_locator(ticker.MaxNLocator(nbins=15))
