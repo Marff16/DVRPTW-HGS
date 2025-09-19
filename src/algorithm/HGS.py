@@ -69,7 +69,7 @@ class HGS:
     Maintains evolutionary memory across time slices while committing subroutes.
     """
 
-    def __init__(self, problem, seed=None, p_a=0.8, stopping_criterion=1, amount_slices=50, t_cpu_time=2, iterations=1000, tightness_threshold=30, capacity_threshold=0.4, log_exp1=False, init_commits=None, log_exp2=False, log_exp3=False):
+    def __init__(self, problem, seed=None, p_a=0.8, stopping_criterion=1, amount_slices=50, t_cpu_time=2, iterations=1000, time_threshold=1, capacity_threshold=0.4, log_exp1=False, init_commits=None, log_exp2=False, log_exp3=False):
         """
         Initializes the HGS algorithm with problem data and solver configuration.
 
@@ -130,7 +130,8 @@ class HGS:
         self.vehicle_done_requests = {vid: [0] for vid in self.problem.vehicles}
 
         # Two threshold for delaying travel within routes -> we want to delay there start into the next time slice if we operate within the allowed thresholds
-        self.tightness_threshold = tightness_threshold # > if min tightness greater than the threshold -> allow delay
+        # time_threshold is a factor
+        self.time_threshold = time_threshold #
         self.capacity_threshold = capacity_threshold # > if remaining capacity greater than capacity_threshold  of the initial than allow delaying
 
         # Vehicle -> Liste von Delay-Objekten
@@ -267,13 +268,12 @@ class HGS:
                     remaining_capacity = self.initial_capacity - used_capacity
                     capacity_ratio = remaining_capacity / self.initial_capacity
 
-                    # thresholds (dummy high for now)
-                    tightness_threshold = self.tightness_threshold = 10
+                    # thresholds
+                    time_threshold = math.floor(self.time_threshold * (self.current_time_slice[1] - self.current_time_slice[0]))
                     capacity_threshold = self.capacity_threshold = 1000
 
                     delaying = True
-                    if capacity_ratio >= capacity_threshold and min_tightness[
-                        1] >= tightness_threshold and vehicle.current_customer is not None:
+                    if capacity_ratio >= capacity_threshold and min_tightness[1] >= time_threshold and vehicle.current_customer is not None:
                         time_diff = self.current_time_slice[1] - current_time
                         self.delays[vidx].append(
                             Delay(node=vehicle.current_customer.id, at_time=current_time, duration=time_diff))

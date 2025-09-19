@@ -57,13 +57,13 @@ if __name__ == "__main__":
     p_a = 0.8  # fixiert aus Experiment 1
 
     # Parameter sweep
-    tightness_thresholds = [10, 20, 30, 40, 50, 60, 70, 80]
+    time_thresholds = [0.5, 1, 1.5, 2]
     capacity_thresholds = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
 
     results_per_problem = {problem: [] for problem in problem_files}
 
     for problem in problem_files:
-                for tight, cap in product(tightness_thresholds, capacity_thresholds):
+                for tight, cap in product(time_thresholds, capacity_thresholds):
                     result = run_instance(
                         problem_file=problem,
                         seed=seed,
