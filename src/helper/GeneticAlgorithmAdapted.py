@@ -115,10 +115,36 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
 
             # ---- Iterations-Tracking ----
             if self.track_iterations:
-                if iters % 5 ==0:
-                    self.iterations_results_feasible.append({"iters": iters, "feasible": self._best.is_feasible()})
-                    self.iterations_results_vehicles.append({"iters": iters, "num_vehicles": self._best.num_trips()})
-                    self.iterations_results_costs.append({"iters": iters, "sol_cost": self._best.distance_cost()/10})
+                num_trips = self._best.num_trips()
+                sol_cost = self._best.distance_cost() / 10
+                is_feasible = self._best.is_feasible()
+                # Only track if something changes
+                if (
+                    not self.iterations_results_vehicles or
+                    num_trips != self.iterations_results_vehicles[-1]["num_vehicles"] or
+                    sol_cost != self.iterations_results_costs[-1]["sol_cost"] or
+                    is_feasible != self.iterations_results_costs[-1]["is_feasible"]
+                ):
+
+                    # repeat the old result at iters-1 (only if something was stored before)
+                    if self.iterations_results_vehicles:
+                        self.iterations_results_feasible.append({
+                            "iters": iters - 1,
+                            "feasible": self.iterations_results_feasible[-1]["feasible"],
+                        })
+                        self.iterations_results_vehicles.append({
+                            "iters": iters - 1,
+                            "num_vehicles": self.iterations_results_vehicles[-1]["num_vehicles"],
+                        })
+                        self.iterations_results_costs.append({
+                            "iters": iters - 1,
+                            "sol_cost": self.iterations_results_costs[-1]["sol_cost"],
+                        })
+
+                    # now store the current result
+                    self.iterations_results_feasible.append({"iters": iters, "feasible": is_feasible})
+                    self.iterations_results_vehicles.append({"iters": iters, "num_vehicles": num_trips})
+                    self.iterations_results_costs.append({"iters": iters, "sol_cost": sol_cost})
 
         end = time.perf_counter() - start
         print(f"We ran {iters} Iterations")

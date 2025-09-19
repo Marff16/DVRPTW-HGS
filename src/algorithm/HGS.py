@@ -145,14 +145,12 @@ class HGS:
         self.log_exp1 = log_exp1
         self.log_exp2 = log_exp2
         self.log_exp3 = log_exp3
-        self.history = {}  # speichert Run-Ergebnisse über alle Zeitscheiben von exp1
         self.init_commits = init_commits if init_commits is not None else {}
 
         self.stopping_criterion = MaxIterations(iterations) if self.log_exp1 else MaxRuntime(t_cpu_time)
         print(f"\nUsing stopping criterion MaxIterations of {iterations}\n") if self.log_exp1 else print(f"\nUsing stopping criterion MaxRuntime of {t_cpu_time} seconds\n")
 
         # Logger
-        self.execution_counter = 0
         self.solution_log_exp1 = []
         self.solution_log_exp2 = []
         self.solution_log_exp3 = []
@@ -217,11 +215,6 @@ class HGS:
 
                 self.current_solution = self.solver.run(stop=copy.deepcopy(self.stopping_criterion), init=True)
                 self.adapt_routes(self.current_solution.best)
-
-                if self.log_exp1:
-                    self.execution_counter += 1
-                    self.store_iteration_info()
-                    self.log_solution(flag=1)
 
                 self.update_projected_starting_times_all_routes()
                 self.request_storage.clear()
@@ -1099,45 +1092,12 @@ class HGS:
         for ridx, route in enumerate(solution.routes(), start=1):
             print(f"Route {ridx}: {[self.internal_to_request_id[r] for r in route]}")
 
-    def log_solution(self, flag: int):
-        """
-        Logs current best solution depending on experiment flag.
-        flag = 1 -> exp1 log
-        flag = 2 -> exp2 log
-        flag = 3 -> exp3 log
-        """
-        best = self.current_solution.best
-        num_vehicles = len(best.routes())
-
-        # Alle Requests aus den Routen extrahieren (PyVRP-IDs → Original IDs)
-        all_requests_in_solution = [
-            self.internal_to_request_id[r]
-            for route in best.routes()
-            for r in route
-        ]
-        num_requests_in_solution = len(all_requests_in_solution)
-
-        entry = {
-            "execution": self.execution_counter,
-            "vehicles": num_vehicles,
-            "requests": num_requests_in_solution,
-            "cost": self.get_solution_cost(best),
-        }
-
-        if flag == 1 and self.log_exp1:
-            self.solution_log_exp1.append(entry)
-        elif flag == 2 and self.log_exp2:
-            total_delay = sum(d.duration for delays in self.delays.values() for d in delays)
-            entry["total_delay"] = total_delay
-            self.solution_log_exp2.append(entry)
-        elif flag == 3 and self.log_exp3:
-            self.solution_log_exp3.append(entry)
-
     def store_iteration_info(self):
-        self.history[self.execution_counter] = {
+        self.solution_log_exp1.append({
         "iterations_results_costs": getattr(self.solver, "iterations_results_costs", []),
         "iterations_results_vehicles": getattr(self.solver, "iterations_results_vehicles", []),
-    }
+        "iterations_results_feasible": getattr(self.solver, "iterations_results_feasible", []),
+    })
 
     def make_prefixes(self, d: dict[int, dict]) -> dict[int, _search.VehicleCommitInfo]:
         out = {}

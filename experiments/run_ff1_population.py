@@ -109,7 +109,7 @@ if __name__ == "__main__":
     all_initial_results = []
     all_initial_solution_values = []
     # First calculate best solution
-    for problem in problem_files[:2]:
+    for problem in problem_files:
         result = run_instance(
             problem_file=problem,
             seed=seed,
@@ -130,7 +130,7 @@ if __name__ == "__main__":
                     result = run_instance(
                         problem_file=problem,
                         seed=seed,
-                        iterations=2000,
+                        iterations=1500,
                         p_a=p_a,
                         log_exp1=True,
                         commits=current_commits,
