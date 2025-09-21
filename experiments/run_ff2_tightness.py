@@ -44,14 +44,44 @@ if __name__ == "__main__":
     os.makedirs(run_dir, exist_ok=True)
 
     # Konfiguration
-    problem_files = [
+    problem_files_0 = [
         "r103-0.1_nv25.txt",
-        "r201-0.1_nv25.txt",
-        "c101-0.1_nv25.txt",
-        "c201-0.1_nv25.txt",
-        "rc101-0.1_nv25.txt",
-        "rc202-0.1_nv25.txt",
+        "r103-0.5_nv25.txt",
+        "r103-1.0_nv25.txt",
     ]
+
+    problem_files_1 = [
+        "r201-0.1_nv25.txt",
+        "r201-0.5_nv25.txt",
+        "r201-1.0_nv25.txt",
+    ]
+
+    problem_files_2 = [
+        "c101-0.1_nv25.txt",
+        "c101-0.5_nv25.txt",
+        "c101-1.0_nv25.txt",
+    ]
+
+    problem_files_3 = [
+        "c201-0.5_nv25.txt",
+        "c201-0.5_nv25.txt",
+        "c201-1.0_nv25.txt",
+    ]
+
+    problem_files_4 = [
+        "rc101-0.1_nv25.txt",
+        "rc101-0.5_nv25.txt",
+        "rc101-1.0_nv25.txt",
+    ]
+
+    problem_files_5 = [
+        "rc202-0.1_nv25.txt",
+        "rc202-0.5_nv25.txt",
+        "rc202-1.0_nv25.txt",
+    ]
+
+    problem_files = problem_files_0
+
     seed = 42
     iterations = 2000  # kannst du anpassen
     p_a = 0.8  # fixiert aus Experiment 1
