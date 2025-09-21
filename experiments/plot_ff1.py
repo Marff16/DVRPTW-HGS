@@ -22,7 +22,6 @@ def group_results(all_results):
     grouped = defaultdict(lambda: defaultdict(list))
     for res in all_results:
         problem = res["problem"]
-        print(problem)
         commit_level = res.get("commit_level", 0.0)
         grouped[problem][commit_level].append(res)
     return grouped
@@ -69,7 +68,16 @@ def plot_results(all_results, outdir="plots"):
 
     grouped = group_results(all_results)
 
-    color_cycle = itertools.cycle(plt.cm.tab10.colors)  # 10 diskrete Farben
+    # 5 stark kontrastierende Farben
+    strong_colors = [
+        "#1f77b4",  # Blau
+        "#d62728",  # Rot
+        "#2ca02c",  # Grün
+        "#9467bd",  # Lila
+        "#17becf",  # Cyan
+    ]
+
+    color_cycle = itertools.cycle(strong_colors)
     param_colors = {}
 
     def get_param_color(param_key):
@@ -82,15 +90,27 @@ def plot_results(all_results, outdir="plots"):
 
     for problem, commit_dict in grouped.items():
         for commit_level, results in commit_dict.items():
+
             # ------------------------
-            # Plot 1: Vehicles
+            # Print final solution values
+            # ------------------------
+            for res in results:
+                print(f"{problem} (CL={commit_level}): "
+                      f"Final cost = {res['final_solution']['cost']}, "
+                      f"Final vehicles = {res['final_solution']['num_vehicles']}")
+
+            # ------------------------
+            # Plot 1: Vehicles (diff to final)
             # ------------------------
             plt.figure(figsize=(8, 5))
             for res in results:
                 key = get_param_key(res)
                 color = get_param_color(key)
+
+                final_nv = res["final_solution"]["num_vehicles"]
+
                 x = [entry["iters"] for entry in res["logs"]["vehicles"]]
-                y = [entry["num_vehicles"] for entry in res["logs"]["vehicles"]]
+                y = [entry["num_vehicles"] - final_nv for entry in res["logs"]["vehicles"]]
                 feas = [entry["feasible"] for entry in res["logs"]["feasible"]]
 
                 # nur feasible behalten
@@ -100,15 +120,14 @@ def plot_results(all_results, outdir="plots"):
                 if not x:
                     continue
 
-                plt.step(x, y, where="post", color=color, label=key, alpha=0.9)
+                plt.step(x, y, where="post", color=color, label=key, alpha=0.7)
 
-                # horizontale Linie für finale Fahrzeuganzahl (Baseline)
-                optimal_nv = res["final_solution"]["num_vehicles"]
-                plt.axhline(optimal_nv, linestyle="--", color=color, alpha=0.5)
+            # baseline line at 0
+            plt.axhline(0, linestyle="--", color="black", alpha=0.7)
 
             plt.xlabel("Iteration")
-            plt.ylabel("Number of Vehicles")
-            plt.title(f"{problem} - Commit Level {commit_level*100}% - Vehicles")
+            plt.ylabel("Δ Vehicles (vs. final)")
+            plt.title(f"{problem} - Commit Level {commit_level*100:.0f}% - Vehicles Δ")
             handles, labels = plt.gca().get_legend_handles_labels()
             if handles:
                 plt.legend(
@@ -133,14 +152,17 @@ def plot_results(all_results, outdir="plots"):
             plt.close()
 
             # ------------------------
-            # Plot 2: Costs
+            # Plot 2: Costs (diff to final)
             # ------------------------
             plt.figure(figsize=(8, 5))
             for res in results:
                 key = get_param_key(res)
                 color = get_param_color(key)
+
+                final_cost = res["final_solution"]["cost"]
+
                 x = [entry["iters"] for entry in res["logs"]["costs"]]
-                y = [entry["cost"] for entry in res["logs"]["costs"]]
+                y = [entry["cost"] - final_cost for entry in res["logs"]["costs"]]
                 feas = [entry["feasible"] for entry in res["logs"]["feasible"]]
 
                 # nur feasible behalten
@@ -150,15 +172,14 @@ def plot_results(all_results, outdir="plots"):
                 if not x:
                     continue
 
-                plt.step(x, y, where="post", color=color, label=key, alpha=0.9)
+                plt.step(x, y, where="post", color=color, label=key, alpha=0.7)
 
-                # horizontale Linie für finale Lösungskosten
-                optimal = res["final_solution"]["cost"]
-                plt.axhline(optimal, linestyle="--", color=color, alpha=0.5)
+            # baseline line at 0
+            plt.axhline(0, linestyle="--", color="black", alpha=0.7)
 
             plt.xlabel("Iteration")
-            plt.ylabel("Solution Cost")
-            plt.title(f"{problem} - Commit Level {commit_level*100}% - Costs")
+            plt.ylabel("Δ Cost (vs. final)")
+            plt.title(f"{problem} - Commit Level {commit_level*100:.0f}% - Costs Δ")
             handles, labels = plt.gca().get_legend_handles_labels()
             if handles:
                 plt.legend(
