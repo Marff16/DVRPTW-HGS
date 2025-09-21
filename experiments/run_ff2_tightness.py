@@ -57,8 +57,8 @@ if __name__ == "__main__":
     p_a = 0.8  # fixiert aus Experiment 1
 
     # Parameter sweep
-    time_thresholds = [0.5, 1, 1.5, 2]
-    capacity_thresholds = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+    time_thresholds = [0.1, 0.2, 0.3, 0.4, 0.5, 0.75]
+    capacity_thresholds = [0.1, 0.2, 0.3, 0.4, 0.5, 0.75]
 
     results_per_problem = {problem: [] for problem in problem_files}
 

@@ -93,7 +93,7 @@ def run_instance(
             "seed": seed,
             "p_a": hgs.p_a,
             "p_na": round(1 - hgs.p_a, 1),
-            "tightness_threshold": tightness_threshold,
+            "tightness_threshold": time_threshold,
             "capacity_threshold": capacity_threshold,
             "iterations": iterations,
             "runtime": round(end - start, 1),
@@ -102,6 +102,7 @@ def run_instance(
             "solution_routes": hgs.current_routes,
             "solution_cost": hgs.current_solution.best.distance_cost()/10,
             "solution_num_vehicles": hgs.current_solution.best.num_trips(),
+            "accumulated_delays": hgs.get_sum_all_delays(),
         })
 
         # Logs je nach Flag

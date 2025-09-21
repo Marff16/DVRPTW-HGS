@@ -1147,6 +1147,17 @@ class HGS:
         self.vehicle_commits_org = copy.deepcopy(complete_commits)
         self.vehicle_commits_pyvrp = copy.deepcopy(complete_commits)
 
+    def get_sum_all_delays(self) -> int:
+        """
+        Returns the sum of all delay durations across all vehicles.
+
+        @return int: total delay duration (same unit as stored in Delay.duration)
+        """
+        total_delay = 0
+        for vid, delays in self.delays.items():
+            for d in delays:
+                total_delay += d.duration
+        return total_delay
 
 
 
