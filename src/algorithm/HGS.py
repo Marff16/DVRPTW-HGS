@@ -69,7 +69,7 @@ class HGS:
     Maintains evolutionary memory across time slices while committing subroutes.
     """
 
-    def __init__(self, problem, seed=None, p_a=0.8, stopping_criterion=1, amount_slices=50, t_cpu_time=2, iterations=1000, time_threshold=1, capacity_threshold=0.4, log_exp1=False, init_commits=None, log_exp2=False, log_exp3=False):
+    def __init__(self, problem, seed=None, p_a=0.8, stopping_criterion=1, amount_slices=50, t_cpu_time=2, iterations=1000, time_threshold=1.0, capacity_threshold=1.0, log_exp1=False, init_commits=None, log_exp2=False, log_exp3=False):
         """
         Initializes the HGS algorithm with problem data and solver configuration.
 
@@ -268,16 +268,22 @@ class HGS:
                     remaining_capacity = self.initial_capacity - used_capacity
                     capacity_ratio = remaining_capacity / self.initial_capacity
 
+                    route_length = self.get_route_cost(route)
+                    time_ratio = min_tightness[1]/ route_length
+
                     # thresholds
-                    time_threshold_value = math.floor(self.time_threshold * (self.current_time_slice[1] - self.current_time_slice[0]))
+                    time_threshold_value = self.time_threshold = 0.2
                     capacity_threshold = self.capacity_threshold = 0.0
 
                     delaying = True
-                    if capacity_ratio >= capacity_threshold and min_tightness[1] >= time_threshold_value and vehicle.current_customer is not None:
+                    if capacity_ratio >= capacity_threshold and time_ratio >= time_threshold_value and vehicle.current_customer is not None:
                         time_diff = self.current_time_slice[1] - current_time
-                        self.delays[vidx].append(Delay(node=vehicle.current_customer.id, at_time=current_time, duration=time_diff))
-                        print(f"[INFO] Vehicle {vidx}: delaying start from {vehicle.current_customer.id} at t={current_time} by {time_diff}")
-                        self.update_projected_starting_times_one_route(route, next_action, time_diff)
+                        if time_diff > min_tightness[1]:
+                            print("[INFO] We are not delaying due to immediate time_window violations although we didn't violate the thresholds")
+                        else:
+                            self.delays[vidx].append(Delay(node=vehicle.current_customer.id, at_time=current_time, duration=time_diff))
+                            print(f"[INFO] Vehicle {vidx}: delaying start from {vehicle.current_customer.id} at t={current_time} by {time_diff}")
+                            self.update_projected_starting_times_one_route(route, next_action, time_diff)
                     else:
                         # --- DIMACS integerisierte Startzeit ---
                         current_starting_time = math.ceil(self.projected_arrival_times[next_action][0]/10)
