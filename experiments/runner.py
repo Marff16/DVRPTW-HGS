@@ -92,7 +92,7 @@ def run_instance(
             "problem": os.path.basename(problem_file),
             "seed": seed,
             "p_a": hgs.p_a,
-            "p_na": round(1 - hgs.p_a, 1),
+            "p_na": round(1 - hgs.p_a, 2),
             "tightness_threshold": time_threshold,
             "capacity_threshold": capacity_threshold,
             "iterations": iterations,

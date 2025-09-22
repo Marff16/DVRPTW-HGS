@@ -272,8 +272,8 @@ class HGS:
                     time_ratio = min_tightness[1]/ route_length
 
                     # thresholds
-                    time_threshold_value = self.time_threshold = 0.2
-                    capacity_threshold = self.capacity_threshold = 0.0
+                    time_threshold_value = self.time_threshold
+                    capacity_threshold = self.capacity_threshold
 
                     delaying = True
                     if capacity_ratio >= capacity_threshold and time_ratio >= time_threshold_value and vehicle.current_customer is not None:

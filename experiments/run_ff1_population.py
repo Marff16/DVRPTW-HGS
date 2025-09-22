@@ -14,6 +14,7 @@ if __name__ == "__main__":
         """
         Berechnet committed Prefixes für verschiedene Commit-Levels,
         verteilt möglichst gleichmäßig über die Fahrzeuge.
+        Verhindert, dass komplette Routen committet werden.
         """
         all_commits = {}
 
@@ -44,9 +45,14 @@ if __name__ == "__main__":
                         continue
 
                     target = base_quota + (1 if i < remainder else 0)
-                    prefix_len = min(len(route), target)
+
+                    # Max prefix length: at most len(route) - 1
+                    max_prefix = max(1, len(route) - 1)
+                    prefix_len = min(max_prefix, target)
+
                     inst_commit[ridx] = route[:prefix_len]
 
+                # fill up to 25 routes with empty lists
                 for ridx in range(len(inst_routes), 25):
                     inst_commit[ridx] = []
 
@@ -55,6 +61,7 @@ if __name__ == "__main__":
             all_commits[cl] = level_commits
 
         return all_commits
+
 
     def export_result_to_json(result):
         """
@@ -135,6 +142,8 @@ if __name__ == "__main__":
             seed=seed,
             iterations=iterations,
             p_a=0.8,
+            time_threshold=1,
+            capacity_threshold=1,
             log_exp1=False,
         )
         all_initial_results.append(result["summary"]["solution_routes"])
@@ -148,6 +157,10 @@ if __name__ == "__main__":
     for idx, problem in enumerate(problem_files):
         for commit_level, commited_routes in commits.items():
             current_commits = commited_routes[idx]
+            print(
+                f"Running {problem} | seed={seed}, commit_level={commit_level}, "
+                f"p_a={p_a}, p_na={round(1-p_a, 2)} for iterations={iterations}\n"
+            )
             for p_a in p_as:
                 result = run_instance(
                     problem_file=problem,

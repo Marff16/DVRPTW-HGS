@@ -22,6 +22,7 @@ def export_result_to_json(result):
         "final_solution": {
             "cost": summary.get("solution_cost"),
             "num_vehicles": summary.get("solution_num_vehicles"),
+            "accumulated_delays": summary.get("accumulated_delays"),
         },
     }
 
@@ -80,26 +81,33 @@ if __name__ == "__main__":
         "rc202-1.0_nv25.txt",
     ]
 
-    problem_files = problem_files_0
+    problem_files = [problem_files_2[0]]
 
     seed = 42
     iterations = 2000  # kannst du anpassen
-    p_a = 0.8  # fixiert aus Experiment 1
+    p_a = 0.5  # fixiert aus Experiment 1
 
     # Parameter sweep
     time_thresholds = [0.1, 0.2, 0.3, 0.4, 0.5, 0.75]
     capacity_thresholds = [0.1, 0.2, 0.3, 0.4, 0.5, 0.75]
 
+    time_thresholds = [0.1]
+    capacity_thresholds = [0.1]
+
     results_per_problem = {problem: [] for problem in problem_files}
 
     for problem in problem_files:
-                for tight, cap in product(time_thresholds, capacity_thresholds):
+                for time, cap in product(time_thresholds, capacity_thresholds):
+                    print(
+                        f"Running {problem} | seed={seed}, iters={iterations}, "
+                        f"p_a={p_a}, time_threshold={time}, capacity_threshold={cap}\n"
+                    )
                     result = run_instance(
                         problem_file=problem,
                         seed=seed,
                         iterations=iterations,
                         p_a=p_a,
-                        tightness_threshold=tight,
+                        time_threshold=time,
                         capacity_threshold=cap,
                         log_exp2=True,
                     )
