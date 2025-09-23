@@ -1,5 +1,3 @@
-# plot_ff2.py
-
 import json
 import os
 import sys
@@ -18,24 +16,25 @@ palette = [
 ]
 sns.set_palette(palette)
 
-
 def load_results(filepath):
     with open(filepath, "r", encoding="utf-8") as f:
         return json.load(f)
 
-
 def rank_results(results):
     """
     Rank results: first by num_vehicles, then by cost.
+    Treat None as infinity (worst).
     """
+    def safe_val(x):
+        return float("inf") if x is None else x
+
     return sorted(
         results,
         key=lambda r: (
-            r["final_solution"]["num_vehicles"],
-            r["final_solution"]["cost"],
+            safe_val(r["final_solution"].get("num_vehicles")),
+            safe_val(r["final_solution"].get("cost")),
         ),
     )
-
 
 def plot_top5_scatter(results, problem_name, outdir="plots"):
     os.makedirs(outdir, exist_ok=True)
@@ -45,15 +44,20 @@ def plot_top5_scatter(results, problem_name, outdir="plots"):
 
     xs = [r["final_solution"]["num_vehicles"] for r in top5]
     ys = [r["final_solution"]["cost"] for r in top5]
+    delays = [r["final_solution"]["accumulated_delays"] for r in top5]  # Accumulated delays for each result
     labels = [
         rf"$\tau_{{\mathrm{{time}}}}={r['parameters']['tightness_threshold']}, "
         rf"\tau_{{\mathrm{{cap}}}}={r['parameters']['capacity_threshold']}$"
         for r in top5
     ]
 
-    plt.figure(figsize=(8, 6))
+    plt.figure(figsize=(10, 6))
     colors = palette[:len(top5)]
-    scatter = plt.scatter(xs, ys, s=50, marker="o", c=colors, alpha=0.9)
+    scatter = plt.scatter(xs, ys, s=100, marker="o", c=colors, alpha=0.9)
+
+    # Add bars for delays
+    for i, delay in enumerate(delays):
+        plt.bar(xs[i], delay, width=0.2, color=colors[i], edgecolor="black", alpha=0.6)
 
     plt.xlabel("Number of Vehicles")
     plt.ylabel("Solution Cost")
@@ -80,7 +84,6 @@ def plot_top5_scatter(results, problem_name, outdir="plots"):
 
     print(f"[DONE] Saved top 5 scatter plot for {problem_name} -> {outpath}")
 
-
 def plot_delays(all_results_per_problem, outdir="plots"):
     """
     Plot accumulated delays for all problems.
@@ -101,6 +104,10 @@ def plot_delays(all_results_per_problem, outdir="plots"):
             rf"$\tau_{{\mathrm{{time}}}}={best['parameters']['tightness_threshold']}, "
             rf"\tau_{{\mathrm{{cap}}}}={best['parameters']['capacity_threshold']}$"
         )
+
+    # Check the delays before plotting
+    for i, delay in enumerate(delays):
+        print(f"Top {i + 1} Delay: {delay}")
 
     plt.figure(figsize=(10, 6))
     colors = palette[:len(problems)]
@@ -128,7 +135,6 @@ def plot_delays(all_results_per_problem, outdir="plots"):
     plt.close()
 
     print(f"[DONE] Saved accumulated delays plot -> {outpath}")
-
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:

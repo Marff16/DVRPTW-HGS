@@ -1,9 +1,10 @@
-# Script for experiment 2 (tightness thresholds)
+# Script for experiment 2 (tightness thresholds, parallelisiert)
 
 import os
 import json
 from datetime import datetime
 from itertools import product
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from runner import run_instance   # universeller Runner
 
 
@@ -26,11 +27,41 @@ def export_result_to_json(result):
         },
     }
 
-    # Fehlerfeld durchreichen, falls vorhanden
     if "error" in summary:
         json_obj["error"] = summary["error"]
 
     return json_obj
+
+
+def run_single(idx, problem, seed, iterations, p_a, time, cap):
+    try:
+        print(f"[START] {problem} | seed={seed}, iters={iterations}, "
+              f"p_a={p_a}, time_threshold={time}, capacity_threshold={cap}")
+        result = run_instance(
+            problem_file=problem,
+            seed=seed,
+            iterations=iterations,
+            p_a=p_a,
+            time_threshold=time,
+            capacity_threshold=cap,
+            log_exp2=True,
+        )
+        return idx, problem, export_result_to_json(result)
+    except Exception as e:
+        print(f"[ERROR] {problem} failed: {e}")
+        # Platzhalter-JSON zurückgeben
+        return idx, problem, {
+            "problem": problem,
+            "seed": seed,
+            "parameters": {
+                "p_a": p_a,
+                "tightness_threshold": time,
+                "capacity_threshold": cap,
+                "iterations": iterations,
+            },
+            "error": str(e),
+        }
+
 
 
 if __name__ == "__main__":
@@ -46,80 +77,74 @@ if __name__ == "__main__":
 
     # Konfiguration
     problem_files_0 = [
-        "r103-0.1_nv25.txt",
-        "r103-0.5_nv25.txt",
-        "r103-1.0_nv25.txt",
+        "r104-0.1_nv25.txt",
+        "r104-0.5_nv25.txt",
+        "r104-1.0_nv25.txt",
     ]
 
     problem_files_1 = [
-        "r201-0.1_nv25.txt",
-        "r201-0.5_nv25.txt",
-        "r201-1.0_nv25.txt",
+        "r204-0.1_nv25.txt",
+        "r204-0.5_nv25.txt",
+        "r204-1.0_nv25.txt",
     ]
 
     problem_files_2 = [
-        "c101-0.1_nv25.txt",
-        "c101-0.5_nv25.txt",
-        "c101-1.0_nv25.txt",
+        "c104-0.1_nv25.txt",
+        "c104-0.5_nv25.txt",
+        "c104-1.0_nv25.txt",
     ]
 
     problem_files_3 = [
-        "c201-0.5_nv25.txt",
-        "c201-0.5_nv25.txt",
-        "c201-1.0_nv25.txt",
+        "c204-0.5_nv25.txt",
+        "c204-0.5_nv25.txt",
+        "c204-1.0_nv25.txt",
     ]
 
     problem_files_4 = [
-        "rc101-0.1_nv25.txt",
-        "rc101-0.5_nv25.txt",
-        "rc101-1.0_nv25.txt",
+        "rc104-0.1_nv25.txt",
+        "rc104-0.5_nv25.txt",
+        "rc104-1.0_nv25.txt",
     ]
 
     problem_files_5 = [
-        "rc202-0.1_nv25.txt",
-        "rc202-0.5_nv25.txt",
-        "rc202-1.0_nv25.txt",
+        "rc204-0.1_nv25.txt",
+        "rc204-0.5_nv25.txt",
+        "rc204-1.0_nv25.txt",
     ]
-
-    problem_files = [problem_files_2[0]]
+    problem_files = [problem_files_0[0]]
 
     seed = 42
-    iterations = 2000  # kannst du anpassen
-    p_a = 0.5  # fixiert aus Experiment 1
+    iterations = 2000
+    p_a = 0.25
 
     # Parameter sweep
-    time_thresholds = [0.1, 0.2, 0.3, 0.4, 0.5, 0.75]
-    capacity_thresholds = [0.1, 0.2, 0.3, 0.4, 0.5, 0.75]
-
-    time_thresholds = [0.1]
-    capacity_thresholds = [0.1]
+    time_thresholds = [0, 0.05, 0.1, 0.2, 0.4, 0.5]
+    capacity_thresholds = [0, 0.05, 0.1, 0.2, 0.4, 0.5]
 
     results_per_problem = {problem: [] for problem in problem_files}
 
+    # Tasks vorbereiten mit Index (für deterministische Reihenfolge)
+    tasks = []
+    idx = 0
     for problem in problem_files:
-                for time, cap in product(time_thresholds, capacity_thresholds):
-                    print(
-                        f"Running {problem} | seed={seed}, iters={iterations}, "
-                        f"p_a={p_a}, time_threshold={time}, capacity_threshold={cap}\n"
-                    )
-                    result = run_instance(
-                        problem_file=problem,
-                        seed=seed,
-                        iterations=iterations,
-                        p_a=p_a,
-                        time_threshold=time,
-                        capacity_threshold=cap,
-                        log_exp2=True,
-                    )
+        for time, cap in product(time_thresholds, capacity_thresholds):
+            tasks.append((idx, problem, seed, iterations, p_a, time, cap))
+            idx += 1
 
-                    relevant_result = export_result_to_json(result)
-                    results_per_problem[problem].append(relevant_result)
+    # Parallel ausführen
+    with ProcessPoolExecutor() as executor:
+        futures = [executor.submit(run_single, *t) for t in tasks]
+        for future in as_completed(futures):
+            idx, problem, relevant_result = future.result()
+            results_per_problem[problem].append((idx, relevant_result))
 
-
-    # Schreibe ein JSON pro Problem
+    # Ergebnisse pro Problem nach Index sortieren und abspeichern
     for problem, results in results_per_problem.items():
+        results.sort(key=lambda x: x[0])  # nach Index sortieren
+        ordered_results = [r for _, r in results]
+
         problem_name = os.path.splitext(problem)[0]
         outpath_problem = os.path.join(run_dir, f"{problem_name}.json")
         with open(outpath_problem, "w", encoding="utf-8") as f:
-            json.dump(results, f, indent=2, ensure_ascii=False)
-        print(f"[DONE] {len(results)} results saved to {outpath_problem}")
+            json.dump(ordered_results, f, indent=2, ensure_ascii=False)
+        print(f"[DONE] {len(ordered_results)} results saved to {outpath_problem}")

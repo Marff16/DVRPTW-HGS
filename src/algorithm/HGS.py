@@ -22,7 +22,8 @@ from dataclasses import dataclass
 
 @dataclass
 class Delay:
-    node: int
+    current_node: int
+    next_node: int
     at_time: int
     duration: int
 
@@ -137,6 +138,8 @@ class HGS:
         # Vehicle -> Liste von Delay-Objekten
         self.delays = {vid: [] for vid in self.problem.vehicles}
 
+        self.prints = False
+
         self.request_storage = []
         self.current_solution = None
         self.current_time_slice_idx = 0
@@ -149,7 +152,8 @@ class HGS:
         self.init_commits = init_commits if init_commits is not None else {}
 
         self.stopping_criterion = MaxIterations(iterations) if self.log_exp1 or self.log_exp2 else MaxRuntime(t_cpu_time)
-        print(f"\nUsing stopping criterion MaxIterations of {iterations}\n") if self.log_exp1 or self.log_exp2 else print(f"\nUsing stopping criterion MaxRuntime of {t_cpu_time} seconds\n")
+        if self.prints:
+            print(f"\nUsing stopping criterion MaxIterations of {iterations}\n") if self.log_exp1 or self.log_exp2 else print(f"\nUsing stopping criterion MaxRuntime of {t_cpu_time} seconds\n")
 
         # Logger
         self.solution_log_exp1 = []
@@ -220,7 +224,8 @@ class HGS:
                 self.update_projected_starting_times_all_routes()
                 self.request_storage.clear()
             else:
-                print(f"[INFO] No new requests available between {self.current_time_slice[0]} and {self.current_time_slice[1]}.")
+                if self.prints:
+                    print(f"[INFO] No new requests available between {self.current_time_slice[0]} and {self.current_time_slice[1]}.")
         # Get the actions
         vehicle_actions = self.extract_vehicle_actions(current_time)
         return vehicle_actions
@@ -268,8 +273,8 @@ class HGS:
                     remaining_capacity = self.initial_capacity - used_capacity
                     capacity_ratio = remaining_capacity / self.initial_capacity
 
-                    route_length = self.get_route_cost(route)
-                    time_ratio = min_tightness[1]/ route_length
+                    route_time = self.get_route_time(route)
+                    time_ratio = min_tightness[1]/route_time
 
                     # thresholds
                     time_threshold_value = self.time_threshold
@@ -279,11 +284,18 @@ class HGS:
                     if capacity_ratio >= capacity_threshold and time_ratio >= time_threshold_value and vehicle.current_customer is not None:
                         time_diff = self.current_time_slice[1] - current_time
                         if time_diff > min_tightness[1]:
-                            print("[INFO] We are not delaying due to immediate time_window violations although we didn't violate the thresholds")
+                            if self.prints:
+                                print("[INFO] We are not delaying due to immediate time_window violations although we didn't violate the thresholds")
                         else:
-                            self.delays[vidx].append(Delay(node=vehicle.current_customer.id, at_time=current_time, duration=time_diff))
-                            print(f"[INFO] Vehicle {vidx}: delaying start from {vehicle.current_customer.id} at t={current_time} by {time_diff}")
-                            self.update_projected_starting_times_one_route(route, next_action, time_diff)
+                            current_location = vehicle.current_customer.id
+                            if self.delays[vidx] and self.delays[vidx][-1].at_time < self.current_time_slice[1]:
+                                if self.prints:
+                                    print(f"[INFO] We have delayed node {current_location} at {self.delays[vidx][-1].at_time} before -> Not twice in a single time slice")
+                            else:
+                                self.delays[vidx].append(Delay(current_node=current_location, next_node=next_action, at_time=current_time, duration=time_diff))
+                                if self.prints:
+                                    print(f"[INFO] Vehicle {vidx}: delaying start from {vehicle.current_customer.id} at t={current_time} by {time_diff}")
+                                self.update_projected_starting_times_one_route(route, current_location, next_action, time_diff)
                     else:
                         # --- DIMACS integerisierte Startzeit ---
                         current_starting_time = math.ceil(self.projected_arrival_times[next_action][0]/10)
@@ -458,9 +470,9 @@ class HGS:
         node_delays: dict[int, int] = {}
         for delays in self.delays.values():
             for d in delays:
-                if d.node == 0:  # never delay depot
+                if d.current_node == 0:  # never delay depot -> this is automatically taken care of because no commit is being made
                     continue
-                node_delays[d.node] = node_delays.get(d.node, 0) + d.duration
+                node_delays[d.current_node] = node_delays.get(d.current_node, 0) + d.duration
 
         commits_list = [req for v in self.vehicle_commits_org.values() for req in v["commits"]]
         for route in self.current_routes.values():
@@ -478,7 +490,6 @@ class HGS:
             prev = data.depot.id
             for request in route:
                 beginning_time = time
-
                 travel = int(math.floor(data.distance_matrix[prev][request] * 10))
                 time += travel
                 arrival_time = time
@@ -504,7 +515,7 @@ class HGS:
                 )
                 prev = request
 
-    def update_projected_starting_times_one_route(self, route, node_to_delay, delay=0):
+    def update_projected_starting_times_one_route(self, route, current_location, next_node, delay=0):
         """
         Estimates projected service start times for all requests in one route,
         using DIMACS scaling (×10 for all times).
@@ -513,31 +524,44 @@ class HGS:
         after_delay = False
         prev = 0
         for request in route:
-            if request == node_to_delay:
-                time = self.projected_arrival_times[request][1]
+            if request == current_location:
+                # Get the current time we are leaving
+                time = self.projected_arrival_times[request][2]
                 # delay wird hier auf DIMACS-Skala gebracht
                 scaled_delay = delay * 10
 
-                beginning_time = int(math.floor(time - data.distance_matrix[prev][request] * 10 + scaled_delay))
-                arrival_time = int(math.floor(time + scaled_delay))
-                time = max(arrival_time, data.requests[request].time_window_start)
+                # Increase the time
+                time += scaled_delay
 
-                if time > data.requests[request].time_window_end*10:
+                # Get distance between the two nodes
+                distance = data.distance_matrix[current_location][next_node] * 10
+
+                beginning_time = int(math.floor(time))
+                arrival_time = int(math.floor(time + distance))
+                time = max(arrival_time, data.requests[next_node].time_window_start)
+
+                if time > data.requests[next_node].time_window_end*10:
                     raise RuntimeError(
-                        f"Tried to delay request {request} to {int(time/10)} although fi is {data.requests[request].time_window_end}."
+                        f"Tried to delay request {current_location} while travelling to {next_node} by {int(time/10)} although fi is {data.requests[request].time_window_end}."
                     )
 
-                time += int(math.floor(data.requests[request].service_time * 10))
+                time += int(math.floor(data.requests[next_node].service_time * 10))
                 deployment_time = time
-                self.projected_arrival_times[request] = (beginning_time, arrival_time, deployment_time)
+                new_tuple_for_current_location = (self.projected_arrival_times[current_location][0], self.projected_arrival_times[current_location][1], beginning_time)
+                self.projected_arrival_times[current_location] = new_tuple_for_current_location
+                self.projected_arrival_times[next_node] = (beginning_time, arrival_time, deployment_time)
                 prev = request
                 after_delay = True
                 continue
             else:
-                if after_delay:
+                if after_delay and request != next_node:
+                    beginning_time = time
                     time += int(math.floor(data.distance_matrix[prev][request] * 10))
                     arrival_time = time
-                    time = max(time, data.requests[request].time_window_start)
+
+                    tw_start = data.requests[request].time_window_start * 10
+
+                    time = max(time, tw_start)
 
                     if time > data.requests[request].time_window_end*10:
                         raise RuntimeError(
@@ -545,7 +569,6 @@ class HGS:
                         )
 
                     time += int(math.floor(data.requests[request].service_time * 10))
-                    beginning_time = deployment_time
                     deployment_time = time
                     self.projected_arrival_times[request] = (beginning_time, arrival_time, deployment_time)
                     prev = request
@@ -619,10 +642,10 @@ class HGS:
         # 2. Delays in Arbeitskopie einarbeiten
         for vidx, delays in self.delays.items():
             for d in delays:
-                if d.node == 0:  # depot niemals verzögern
+                if d.current_node == 0:  # never delay depot -> this is automatically taken care of because no commit is being made
                     continue
-                if d.node in self.problem_working.requests:
-                    self.problem_working.requests[d.node].service_time += d.duration
+                if d.current_node in self.problem_working.requests:
+                    self.problem_working.requests[d.current_node].service_time += d.duration
 
         # 4. Aus Arbeitskopie die PyVRP-Daten ableiten
         self.problem_data = _to_problem_data(self.problem_working)
@@ -784,7 +807,8 @@ class HGS:
 
             except RuntimeError as e:
                 # Print the error for debugging, then retry
-                print(f"[generate_new_solutions] RuntimeError: {e}")
+                if self.prints:
+                    print(f"[generate_new_solutions] RuntimeError: {e}")
                 continue
 
         return random_solutions
@@ -927,7 +951,8 @@ class HGS:
             new_routes.append(new_route)
 
         for idx, route in enumerate(new_routes, start=1):
-            print(f"Route {idx}: {route}")
+            if self.prints:
+                print(f"Route {idx}: {route}")
 
     def get_routes_with_original_ids(self, routes):
         new_routes = []
@@ -957,6 +982,16 @@ class HGS:
         cost += self.problem.distance_matrix[route[-1]][0]
         return cost
 
+    def get_route_time(self, route):
+        last_node_in_route = route[-1]
+        departure_time_last_node = self.projected_arrival_times[last_node_in_route][2]/10
+        start_time_first_node = self.projected_arrival_times[route[0]][0]/10
+        distance_last_node_to_depot = self.problem.distance_matrix[last_node_in_route][0]
+
+        time_travelled = departure_time_last_node + distance_last_node_to_depot - start_time_first_node
+
+        return  time_travelled
+
     def print_k_best_solutions_in_population(self, k=5):
         """
         Prints the k best (lowest penalised cost) feasible solutions in the population,
@@ -967,14 +1002,17 @@ class HGS:
         feasible.sort(key=lambda sol: self.cost_eval.penalised_cost(sol))
 
         for idx, sol in enumerate(feasible[:k], start=1):
-            print(f"\nSolution {idx}:")
+            if self.prints:
+                print(f"\nSolution {idx}:")
             # Convert and print routes with external IDs
             routes = [[self.internal_to_request_id[request] for request in route] for route in sol.routes()]
             for ridx, route in enumerate(routes, start=1):
-                print(f"  Route {ridx}: {route}")
+                if self.prints:
+                    print(f"  Route {ridx}: {route}")
             total_cost = self.calculate_solution_cost(sol)
-            print(f"  Total travel distance: {total_cost:.2f}")
-            print(f"  Penalised cost: {self.cost_eval.penalised_cost(sol):.2f}")
+            if self.prints:
+                print(f"  Total travel distance: {total_cost:.2f}")
+                print(f"  Penalised cost: {self.cost_eval.penalised_cost(sol):.2f}")
 
     def print_projected_arrivals_vs_tw_end(self, *, recompute: bool = False, include_depot: bool = False, precision: int = 2) -> None:
         """

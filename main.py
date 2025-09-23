@@ -29,6 +29,9 @@ def parse_arguments():
     parser.add_argument("--render", type=int, required=False, help="whether or not we want to render the results")
     parser.add_argument("--render_mode", type=str, required=False, help="how you want to render the results")
     parser.add_argument("--dlevel", type=float, required=False, help="determines the dynamicity level")
+    parser.add_argument("--tt", type=float, required=False, help="determines the time tightness")
+    parser.add_argument("--ct", type=float, required=False, help="determines the capacity tightness")
+    parser.add_argument("--p_a", type=float, required=False, help="determines the pa value")
 
 
     args = parser.parse_args()
@@ -40,6 +43,9 @@ def parse_arguments():
         "render": True if args.render == 1 else False,
         "render_mode": args.render_mode if args.render_mode in ["human", "video"] else "human",
         "dlevel": args.dlevel if args.dlevel is not None else 0.0,
+        "tt": args.tt if args.tt is not None else 1.0,
+        "ct": args.ct if args.ct is not None else 1.0,
+        "p_a": args.p_a if args.p_a is not None else 0.25,
     }
     return config
 
@@ -60,6 +66,9 @@ Options are:
     render = config["render"]
     render_mode = config["render_mode"]
     dlevel = config["dlevel"]
+    tt = config["tt"]
+    ct = config["ct"]
+    p_a = config["p_a"]
 
     #
 
@@ -78,7 +87,7 @@ Options are:
     if policy == 0:
         policy = PyVRP(current_problem, seed)
     elif policy == 1:
-        policy = HGS(current_problem, seed)
+        policy = HGS(current_problem, seed, p_a=p_a, time_threshold=tt, capacity_threshold=ct)
     else:
         raise Exception("Invalid policy")
 
