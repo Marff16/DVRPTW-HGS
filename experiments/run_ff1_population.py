@@ -119,12 +119,12 @@ if __name__ == "__main__":
 
     # Konfiguration
     problem_files = [
-        "r103-0.0_nv25.txt",
-        "r201-0.0_nv25.txt",
-        "c101-0.0_nv25.txt",
-        "c201-0.0_nv25.txt",
-        "rc101-0.0_nv25.txt",
-        "rc202-0.0_nv25.txt",
+        "r105-0.0_nv25.txt",
+        "r205-0.0_nv25.txt",
+        "c105-0.0_nv25.txt",
+        "c205-0.0_nv25.txt",
+        "rc105-0.0_nv25.txt",
+        "rc205-0.0_nv25.txt",
     ]
 
     seed = 42
@@ -157,11 +157,11 @@ if __name__ == "__main__":
     for idx, problem in enumerate(problem_files):
         for commit_level, commited_routes in commits.items():
             current_commits = commited_routes[idx]
-            print(
-                f"Running {problem} | seed={seed}, commit_level={commit_level}, "
-                f"p_a={p_a}, p_na={round(1-p_a, 2)} for iterations={iterations}\n"
-            )
             for p_a in p_as:
+                print(
+                    f"Running {problem} | seed={seed}, commit_level={commit_level}, "
+                    f"p_a={p_a}, p_na={round(1 - p_a, 2)} for iterations={iterations}\n"
+                )
                 result = run_instance(
                     problem_file=problem,
                     seed=seed,
@@ -183,9 +183,11 @@ if __name__ == "__main__":
     # Write one JSON file per problem into run_dir
     for problem, results in results_per_problem.items():
         problem_name = os.path.splitext(problem)[0]
-        outpath_problem = os.path.join(
-            run_dir, f"{problem_name}.json"
-        )
+        outpath_problem = os.path.join(run_dir, f"{problem_name}.json")
+
+        # falls Unterordner nötig ist
+        os.makedirs(os.path.dirname(outpath_problem), exist_ok=True)
+
         with open(outpath_problem, "w", encoding="utf-8") as f:
             json.dump(results, f, indent=2, ensure_ascii=False)
         print(f"[DONE] {len(results)} results saved to {outpath_problem}")

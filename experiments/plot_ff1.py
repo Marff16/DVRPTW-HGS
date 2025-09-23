@@ -26,7 +26,13 @@ def group_results(all_results):
 
 
 def get_param_key(res):
-    return f"p_a={res['parameters']['p_a']}, p_na={res['parameters'].get('p_na')}"
+    p_a = res['parameters']['p_a']
+    p_na = res['parameters'].get('p_na')
+
+    if p_na is None:
+        return f"p_a={p_a}, p_na=None"
+    else:
+        return f"p_a={p_a}, p_na={1 - p_a}"
 
 
 def format_param_label(key: str) -> str:

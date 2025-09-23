@@ -69,7 +69,7 @@ class HGS:
     Maintains evolutionary memory across time slices while committing subroutes.
     """
 
-    def __init__(self, problem, seed=None, p_a=0.5, stopping_criterion=1, amount_slices=50, t_cpu_time=2, iterations=1000, time_threshold=1.0, capacity_threshold=1.0, log_exp1=False, init_commits=None, log_exp2=False, log_exp3=False):
+    def __init__(self, problem, seed=None, p_a=0.25, stopping_criterion=1, amount_slices=50, t_cpu_time=2, iterations=1000, time_threshold=1.0, capacity_threshold=1.0, log_exp1=False, init_commits=None, log_exp2=False, log_exp3=False):
         """
         Initializes the HGS algorithm with problem data and solver configuration.
 
