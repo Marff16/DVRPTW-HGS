@@ -260,14 +260,16 @@ def plot_results(all_results, outdir="plots"):
             for key in data_dict.keys():
                 pa_val = float(key.split(",")[0].split("=")[1])
                 if pa_val in pa_with_none:
-                    colors.append("#000000")  # schwarz, wenn p_a auch mit None existiert
+                    colors.append("#004E9F")  # schwarz, wenn p_a auch mit None existiert
                 else:
-                    colors.append(get_param_color(key))
+                    color = get_param_color(key)
+                    color = "#004E9F"
+                    colors.append(color)
 
             keys = list(data_dict.keys())
             values = list(data_dict.values())
 
-            plt.bar(keys, values, color=colors, edgecolor="black", linewidth=0.8, alpha=0.9)
+            plt.bar(keys, values, color=colors, edgecolor="black", linewidth=0.8, alpha=0.95, width=0.5)
 
             # X-Achsenlabels schön machen
             plt.xticks(range(len(keys)), [format_param_label(k) for k in keys],
