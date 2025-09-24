@@ -290,7 +290,8 @@ class DVRPTW_Env:
                         request.is_missed = True
 
             if missed_this_timestep:
-                print(f"In timestep {self.current_time} you've missed requests: {missed_this_timestep}")
+                pass
+                #print(f"In timestep {self.current_time} you've missed requests: {missed_this_timestep}")
 
     def conditional_round_down(self, x):
         frac = x - math.floor(x)
