@@ -49,7 +49,6 @@ def run_single(idx, problem, seed, iterations, p_a, time, cap):
         return idx, problem, export_result_to_json(result)
     except Exception as e:
         print(f"[ERROR] {problem} failed: {e}")
-        # Platzhalter-JSON zurückgeben
         return idx, problem, {
             "problem": problem,
             "seed": seed,
@@ -63,7 +62,6 @@ def run_single(idx, problem, seed, iterations, p_a, time, cap):
         }
 
 
-
 if __name__ == "__main__":
     # Ordner für Ergebnisse
     base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -75,61 +73,57 @@ if __name__ == "__main__":
     run_dir = os.path.join(results_dir, f"exp_ff2_{timestamp}")
     os.makedirs(run_dir, exist_ok=True)
 
-    # Konfiguration
-    problem_files_0 = [
-        "r106-0.1_nv25.txt",
-        "r106-0.5_nv25.txt",
-        "r106-1.0_nv25.txt",
+    # Konfiguration: Alle Problemdateien in einer flachen Liste
+    all_problem_files = [
+        # r105
+        "r105-0.1_nv25.txt",
+        "r105-0.5_nv25.txt",
+        "r105-1.0_nv25.txt",
+        # r205
+        "r205-0.1_nv25.txt",
+        "r205-0.5_nv25.txt",
+        "r205-1.0_nv25.txt",
+        # c105
+        "c105-0.1_nv25.txt",
+        "c105-0.5_nv25.txt",
+        "c105-1.0_nv25.txt",
+        # c205
+        "c205-0.1_nv25.txt",
+        "c205-0.5_nv25.txt",
+        "c205-1.0_nv25.txt",
+        # rc105
+        "rc105-0.1_nv25.txt",
+        "rc105-0.5_nv25.txt",
+        "rc105-1.0_nv25.txt",
+        # rc205
+        "rc205-0.1_nv25.txt",
+        "rc205-0.5_nv25.txt",
+        "rc205-1.0_nv25.txt",
     ]
-
-    problem_files_1 = [
-        "r206-0.1_nv25.txt",
-        "r206-0.5_nv25.txt",
-        "r206-1.0_nv25.txt",
-    ]
-
-    problem_files_2 = [
-        "c106-0.1_nv25.txt",
-        "c106-0.5_nv25.txt",
-        "c106-1.0_nv25.txt",
-    ]
-
-    problem_files_3 = [
-        "c206-0.5_nv25.txt",
-        "c206-0.5_nv25.txt",
-        "c206-1.0_nv25.txt",
-    ]
-
-    problem_files_4 = [
-        "rc106-0.1_nv25.txt",
-        "rc106-0.5_nv25.txt",
-        "rc106-1.0_nv25.txt",
-    ]
-
-    problem_files_5 = [
-        "rc206-0.1_nv25.txt",
-        "rc206-0.5_nv25.txt",
-        "rc206-1.0_nv25.txt",
-    ]
-    problem_files = [problem_files_0[0]]
 
     seed = 42
     iterations = 2000
-    p_a = 0.25
+    p_a = 0.5
+
 
     # Parameter sweep
-    time_thresholds = [0, 0.05, 0.1, 0.2, 0.3]
-    capacity_thresholds = [0, 0.05, 0.1, 0.2, 0.3]
+    time_thresholds = [0.1, 0.2, 0.3, 0.5]   # 1.0 rausgenommen
+    capacity_thresholds = [0.1, 0.2, 0.3, 0.5]
 
-    results_per_problem = {problem: [] for problem in problem_files}
+    results_per_problem = {problem: [] for problem in all_problem_files}
 
     # Tasks vorbereiten mit Index (für deterministische Reihenfolge)
     tasks = []
     idx = 0
-    for problem in problem_files:
+    for problem in all_problem_files:
+        # normale Kombinationen
         for time, cap in product(time_thresholds, capacity_thresholds):
             tasks.append((idx, problem, seed, iterations, p_a, time, cap))
             idx += 1
+
+        # extra Kombination (1,1)
+        tasks.append((idx, problem, seed, iterations, p_a, 1.0, 1.0))
+        idx += 1
 
     # Parallel ausführen
     with ProcessPoolExecutor() as executor:
@@ -140,7 +134,7 @@ if __name__ == "__main__":
 
     # Ergebnisse pro Problem nach Index sortieren und abspeichern
     for problem, results in results_per_problem.items():
-        results.sort(key=lambda x: x[0])  # nach Index sortieren
+        results.sort(key=lambda x: x[0])
         ordered_results = [r for _, r in results]
 
         problem_name = os.path.splitext(problem)[0]
