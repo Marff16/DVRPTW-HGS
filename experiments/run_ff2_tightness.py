@@ -105,10 +105,9 @@ if __name__ == "__main__":
     iterations = 2000
     p_a = 0.5
 
-
     # Parameter sweep
-    time_thresholds = [0.1, 0.2, 0.3, 0.5]   # 1.0 rausgenommen
-    capacity_thresholds = [0.1, 0.2, 0.3, 0.5]
+    time_thresholds = [0.1, 0.2, 0.3, 0.5, 0.75, 1.0]   # 1.0 rausgenommen
+    capacity_thresholds = [0.0]
 
     results_per_problem = {problem: [] for problem in all_problem_files}
 
@@ -120,10 +119,6 @@ if __name__ == "__main__":
         for time, cap in product(time_thresholds, capacity_thresholds):
             tasks.append((idx, problem, seed, iterations, p_a, time, cap))
             idx += 1
-
-        # extra Kombination (1,1)
-        tasks.append((idx, problem, seed, iterations, p_a, 1.0, 1.0))
-        idx += 1
 
     # Parallel ausführen
     with ProcessPoolExecutor() as executor:

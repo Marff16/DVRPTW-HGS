@@ -45,9 +45,10 @@ def plot_top5(results, problem_name, outdir="plots"):
     xs = [r["final_solution"]["num_vehicles"] for r in top5]
     ys = [r["final_solution"]["cost"] for r in top5]
     delays = [r["final_solution"]["accumulated_delays"] for r in top5]
+
+    # Nur zeitliche Tightness anzeigen
     labels = [
-        rf"$\tau_{{time}}={r['parameters']['tightness_threshold']}, "
-        rf"\tau_{{cap}}={r['parameters']['capacity_threshold']}$"
+        rf"$\tau_{{time}}={r['parameters']['tightness_threshold']}$"
         for r in top5
     ]
     colors = palette[:len(top5)]
@@ -86,6 +87,7 @@ def plot_top5(results, problem_name, outdir="plots"):
     plt.close()
 
     print(f"[DONE] Plots saved for {problem_name}")
+
 
 
 if __name__ == "__main__":
