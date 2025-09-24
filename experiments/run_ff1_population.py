@@ -87,6 +87,14 @@ def export_result_to_json(result):
                 {"iters": entry["iters"], "feasible": entry["feasible"]}
                 for entry in logs_combined.get("iterations_results_feasible", [])
             ],
+            "diversity": [
+                {"iters": entry["iters"], "diversity": entry["diversity"]}
+                for entry in logs_combined.get("iterations_results_diversity", [])
+            ],
+            "dist": [
+                {"iters": entry["iters"], "amount_feasible": entry["amount_feasible"]}
+                for entry in logs_combined.get("iterations_results_dist", [])
+            ],
         },
     }
 
@@ -146,7 +154,7 @@ if __name__ == "__main__":
     seed = 42
     p_as = [1.0, 0.75, 0.5, 0.25, 0.0]
     commit_levels = [0.1, 0.2, 0.3, 0.5, 0.75]
-    iterations = 2500
+    iterations = 2000
 
     # === Initiale Lösungen berechnen ===
     all_initial_results = []

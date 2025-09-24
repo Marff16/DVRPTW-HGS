@@ -1170,6 +1170,8 @@ class HGS:
         "iterations_results_costs": getattr(self.solver, "iterations_results_costs", []),
         "iterations_results_vehicles": getattr(self.solver, "iterations_results_vehicles", []),
         "iterations_results_feasible": getattr(self.solver, "iterations_results_feasible", []),
+        "iterations_results_diversity": getattr(self.solver, "iterations_results_diversity", []),
+        "iterations_results_dist": getattr(self.solver, "iterations_results_dist", []),
     })
 
     def make_prefixes(self, d: dict[int, dict]) -> dict[int, _search.VehicleCommitInfo]:

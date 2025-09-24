@@ -2,18 +2,22 @@ import time
 import numpy as np
 
 from pyvrp.GeneticAlgorithm import GeneticAlgorithm
+from pyvrp.diversity import broken_pairs_distance as bpd
 from pyvrp._pyvrp import Solution, Route
 from pyvrp.Result import Result
 from pyvrp.Statistics import Statistics
 from pyvrp.ProgressPrinter import ProgressPrinter
 from pyvrp import crossover
 from pyvrp.search import _search
+from pyvrp._pyvrp import SubPopulation
+from itertools import combinations
 
 class GeneticAlgorithmAdapted(GeneticAlgorithm):
     def __init__(self, data, pm, rng, pop, ls, crossover, init, params, problem, track_iterations = False, committed_prefixes=None):
         super().__init__(data, pm, rng, pop, ls, crossover, init, params)
         self.committed_prefixes = committed_prefixes or {}
         self.problem = problem
+        self.div = 0
 
         # Nur aktivieren, wenn gewünscht
         self.track_iterations = track_iterations
@@ -21,6 +25,8 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
             self.iterations_results_vehicles = []
             self.iterations_results_costs = []
             self.iterations_results_feasible = []
+            self.iterations_results_diversity = []
+            self.iterations_results_dist = []
 
     def make_prefixes(self, d: dict[int, dict]) -> dict[int, _search.VehicleCommitInfo]:
         out = {}
@@ -141,10 +147,17 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
                             "sol_cost": self.iterations_results_costs[-1]["sol_cost"],
                         })
 
+
                     # now store the current result
                     self.iterations_results_feasible.append({"iters": iters, "feasible": is_feasible})
                     self.iterations_results_vehicles.append({"iters": iters, "num_vehicles": num_trips})
                     self.iterations_results_costs.append({"iters": iters, "sol_cost": sol_cost})
+
+                    iterations = iters - 1
+                    if iterations % 20 == 0:
+                        amount_pop = self._pop.num_feasible() + self._pop.num_infeasible()
+                        self.iterations_results_diversity.append({"iters": iters, "diversity": self.average_bpd_population()})
+                        self.iterations_results_dist.append({"iters": iters, "amount_feasible": round(self._pop.num_feasible()/amount_pop,3)})
 
         end = time.perf_counter() - start
         print(f"We ran {iters} Iterations")
@@ -224,6 +237,24 @@ class GeneticAlgorithmAdapted(GeneticAlgorithm):
         # 3) Build C++ routes with vehicle types
         routes_cpp = self._build_routes_with_vehicle_types(routes)
         return Solution(self._data, routes_cpp)
+
+    def average_bpd_population(self) -> float:
+        """
+        Computes the average Broken Pairs Distance (BPD) over all
+        solutions in the population (feasible + infeasible).
+        Uses itertools.combinations for efficiency.
+        """
+        solutions = [item.solution for item in self._pop._feas] + \
+                    [item.solution for item in self._pop._infeas]
+
+        n = len(solutions)
+        if n < 2:
+            return 0.0
+
+        total = sum(bpd(sol1, sol2) for sol1, sol2 in combinations(solutions, 2))
+        count = n * (n - 1) // 2  # Anzahl Paare
+
+        return total / count
 
 
 

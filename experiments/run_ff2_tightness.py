@@ -77,39 +77,39 @@ if __name__ == "__main__":
 
     # Konfiguration
     problem_files_0 = [
-        "r104-0.1_nv25.txt",
-        "r104-0.5_nv25.txt",
-        "r104-1.0_nv25.txt",
+        "r106-0.1_nv25.txt",
+        "r106-0.5_nv25.txt",
+        "r106-1.0_nv25.txt",
     ]
 
     problem_files_1 = [
-        "r204-0.1_nv25.txt",
-        "r204-0.5_nv25.txt",
-        "r204-1.0_nv25.txt",
+        "r206-0.1_nv25.txt",
+        "r206-0.5_nv25.txt",
+        "r206-1.0_nv25.txt",
     ]
 
     problem_files_2 = [
-        "c104-0.1_nv25.txt",
-        "c104-0.5_nv25.txt",
-        "c104-1.0_nv25.txt",
+        "c106-0.1_nv25.txt",
+        "c106-0.5_nv25.txt",
+        "c106-1.0_nv25.txt",
     ]
 
     problem_files_3 = [
-        "c204-0.5_nv25.txt",
-        "c204-0.5_nv25.txt",
-        "c204-1.0_nv25.txt",
+        "c206-0.5_nv25.txt",
+        "c206-0.5_nv25.txt",
+        "c206-1.0_nv25.txt",
     ]
 
     problem_files_4 = [
-        "rc104-0.1_nv25.txt",
-        "rc104-0.5_nv25.txt",
-        "rc104-1.0_nv25.txt",
+        "rc106-0.1_nv25.txt",
+        "rc106-0.5_nv25.txt",
+        "rc106-1.0_nv25.txt",
     ]
 
     problem_files_5 = [
-        "rc204-0.1_nv25.txt",
-        "rc204-0.5_nv25.txt",
-        "rc204-1.0_nv25.txt",
+        "rc206-0.1_nv25.txt",
+        "rc206-0.5_nv25.txt",
+        "rc206-1.0_nv25.txt",
     ]
     problem_files = [problem_files_0[0]]
 
@@ -118,8 +118,8 @@ if __name__ == "__main__":
     p_a = 0.25
 
     # Parameter sweep
-    time_thresholds = [0, 0.05, 0.1, 0.2, 0.4, 0.5]
-    capacity_thresholds = [0, 0.05, 0.1, 0.2, 0.4, 0.5]
+    time_thresholds = [0, 0.05, 0.1, 0.2, 0.3]
+    capacity_thresholds = [0, 0.05, 0.1, 0.2, 0.3]
 
     results_per_problem = {problem: [] for problem in problem_files}
 
