@@ -126,10 +126,7 @@ Options are:
     missed_requests = env.missed_requests
     finished_requests = env.finished_requests
 
-    print(f"Finished Deliveries: {len(finished_requests)}")
-    print(f"Missed Deliveries: {len(missed_requests)}")
-    print(f"Elapsed time: {end - start:.2f} seconds")
-    print(f"All Cargo was delivered or missed at: {done}/{current_problem.max_time} time steps")
+    print(f"\nElapsed time: {end - start:.2f} seconds")
     total_time_travelled = round(policy.get_summary(policy.current_solution.best)["cost"],2)
     amount_vehicles_used = policy.get_summary(policy.current_solution.best)["nv"]
     print(f"Complete time travelled: {total_time_travelled}")

@@ -281,13 +281,18 @@ class HGS:
                     capacity_threshold = self.capacity_threshold
 
                     delaying = True
-                    if capacity_ratio >= capacity_threshold and time_ratio >= time_threshold_value and vehicle.current_customer is not None:
+                    if capacity_ratio >= capacity_threshold and time_ratio >= time_threshold_value:
                         time_diff = self.current_time_slice[1] - current_time
                         if time_diff > min_tightness[1]:
                             if self.prints:
                                 print("[INFO] We are not delaying due to immediate time_window violations although we didn't violate the thresholds")
                         else:
-                            current_location = vehicle.current_customer.id
+                            if vehicle.current_customer is None:
+                                # We are at the depot
+                                current_location = 0
+                            else:
+                                current_location = vehicle.current_customer.id
+
                             if self.delays[vidx] and self.delays[vidx][-1].at_time < self.current_time_slice[1]:
                                 if self.prints:
                                     print(f"[INFO] We have delayed node {current_location} at {self.delays[vidx][-1].at_time} before -> Not twice in a single time slice")
@@ -295,7 +300,7 @@ class HGS:
                                 self.delays[vidx].append(Delay(current_node=current_location, next_node=next_action, at_time=current_time, duration=time_diff))
                                 if self.prints:
                                     print(f"[INFO] Vehicle {vidx}: delaying start from {vehicle.current_customer.id} at t={current_time} by {time_diff}")
-                                self.update_projected_starting_times_one_route(route, current_location, next_action, time_diff)
+                                self.update_projected_starting_times_one_route(vehicle, route, current_location, next_action, time_diff)
                     else:
                         # --- DIMACS integerisierte Startzeit ---
                         current_starting_time = math.ceil(self.projected_arrival_times[next_action][0]/10)
@@ -515,7 +520,7 @@ class HGS:
                 )
                 prev = request
 
-    def update_projected_starting_times_one_route(self, route, current_location, next_node, delay=0):
+    def update_projected_starting_times_one_route(self, vehicle, route, current_location, next_node, delay=0):
         """
         Estimates projected service start times for all requests in one route,
         using DIMACS scaling (×10 for all times).
@@ -523,6 +528,23 @@ class HGS:
         data = self.problem
         after_delay = False
         prev = 0
+
+        if current_location == 0:
+            current_start_time = self.projected_arrival_times[next_node][0]
+            time = current_start_time + delay*10
+
+            beginning_time = int(math.floor(time))
+            vehicle.ready_time = int(beginning_time / 10)
+            time += int(math.floor(data.distance_matrix[0][next_node]*10))
+            arrival_time = time
+            arrival_time = int(math.floor(max(arrival_time, data.requests[next_node].time_window_start*10)))
+            time = arrival_time + data.requests[next_node].service_time * 10
+            deployment_time = time
+            # Also adapt projected times for next_node
+            self.projected_arrival_times[next_node] = (beginning_time, arrival_time, deployment_time)
+
+            after_delay = True
+
         for request in route:
             if request == current_location:
                 # Get the current time we are leaving
@@ -538,7 +560,7 @@ class HGS:
 
                 beginning_time = int(math.floor(time))
                 arrival_time = int(math.floor(time + distance))
-                time = max(arrival_time, data.requests[next_node].time_window_start)
+                time = max(arrival_time, data.requests[next_node].time_window_start*10)
 
                 if time > data.requests[next_node].time_window_end*10:
                     raise RuntimeError(
@@ -1014,25 +1036,16 @@ class HGS:
                 print(f"  Total travel distance: {total_cost:.2f}")
                 print(f"  Penalised cost: {self.cost_eval.penalised_cost(sol):.2f}")
 
-    def print_projected_arrivals_vs_tw_end(self, *, recompute: bool = False, include_depot: bool = False, precision: int = 2) -> None:
+    def print_projected_arrivals_vs_tw_end(
+            self, *, recompute: bool = False, include_depot: bool = False, precision: int = 2
+    ) -> None:
         """
         Pretty-prints, for every vehicle in `self.current_routes`, each node's projected
-        arrival time vs. its time-window end and the resulting slack.
-
-        Args:
-            recompute: If True, recompute projected times using the current routes before printing.
-            include_depot: If True, also show the depot (id 0) at the start/end (if available).
-            precision: Number of decimals to display.
-
-        Notes:
-            - Uses `self.projected_arrival_times[req_id] = (begin, arrival, depart)`.
-            - Slack is computed as (time_window_end - arrival).
-            - Marks rows as LATE if arrival > time_window_end.
+        arrival time vs. its time-window end, the resulting slack, any delays,
+        and at the bottom total travel cost and number of vehicles used.
         """
-        # Optionally refresh projections
         if recompute:
             try:
-                # If you want initial behaviour for the first slice, pass init=True from the caller when appropriate.
                 self.update_projected_starting_times_all_routes()
             except Exception as e:
                 print(f"[print_projected_arrivals_vs_tw_end] Warning: could not recompute projections: {e}")
@@ -1051,30 +1064,48 @@ class HGS:
             except Exception:
                 return str(x)
 
+        total_cost = 0.0
+        used_vehicles = 0
+
         for vidx, route in self.current_routes.items():
-            # Build a sequence including depot if requested
             seq = route
             if include_depot:
                 seq = [0] + route + [0]
 
+            if route:  # nur echte Routen zählen
+                used_vehicles += 1
+                total_cost += self.get_route_cost(route)
+
             print(f"\n[Vehicle {vidx}]")
-            print("pos  node  begin    arrive   depart   tw_start  tw_end    slack   status")
-            print("---- ----- -------- -------- -------- --------- -------- -------- --------")
+            print("pos  node  begin    arrive   depart   tw_start  tw_end    slack   delay   status")
+            print("---- ----- -------- -------- -------- --------- -------- -------- ------- --------")
 
             for pos, node in enumerate(seq, start=1):
-                begin, arrive, depart = self.projected_arrival_times.get(node, (float("nan"), float("nan"), float("nan")))
+                begin, arrive, depart = self.projected_arrival_times.get(
+                    node, (float("nan"), float("nan"), float("nan"))
+                )
 
-                # scale back to original units
                 begin /= 10
                 arrive /= 10
                 depart /= 10
 
                 fi = tw_end(node)
-                slack = (fi - arrive) if (isinstance(arrive, (int, float)) and isinstance(fi, (int, float))) else float("nan")
+                slack = (fi - arrive) if (isinstance(arrive, (int, float)) and isinstance(fi, (int, float))) else float(
+                    "nan")
                 status = "LATE" if isinstance(arrive, (int, float)) and arrive > fi else "OK"
 
+                # accumulated delay at this node for this vehicle
+                total_delay_here = sum(
+                    d.duration for d in self.delays.get(vidx, []) if d.current_node == node
+                )
+
                 print(f"{pos:>3}  {node:>4}  {fmt(begin):>8} {fmt(arrive):>8} {fmt(depart):>8} "
-                      f"{fmt(tw_start(node)):>9} {fmt(fi):>8} {fmt(slack):>8} {status:>8}")
+                      f"{fmt(tw_start(node)):>9} {fmt(fi):>8} {fmt(slack):>8} {fmt(total_delay_here):>7} {status:>8}")
+
+        # --- Gesamtauswertung ---
+        print("\n=== SUMMARY ===")
+        print(f"Total travel cost: {round(total_cost, precision)}")
+        print(f"Vehicles used:     {used_vehicles}")
 
     # -------------------------------- FOR EVAL ---------------------------------------------------
 
