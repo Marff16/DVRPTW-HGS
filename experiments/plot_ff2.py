@@ -4,7 +4,7 @@ import sys
 import matplotlib.pyplot as plt
 import seaborn as sns
 import numpy as np
-from collections import Counter, defaultdict
+from collections import defaultdict
 
 # Seaborn Style & Palette
 sns.set_style("whitegrid")
@@ -58,6 +58,10 @@ def apply_circular_jitter_scaled(xs, ys, x_range, y_range, jitter_strength=0.05)
 def plot_thresholds(results, problem_name, outdir="plots"):
     os.makedirs(outdir, exist_ok=True)
 
+    # --- Definiere feste Farbzuteilung ---
+    tau_values = [0.1, 0.2, 0.3, 0.5, 0.75, 1.0]  # erwartete thresholds
+    tau_colors = {tau: palette[i % len(palette)] for i, tau in enumerate(tau_values)}
+
     # Gruppiere Ergebnisse nach time_threshold
     grouped = {}
     for r in results:
@@ -86,11 +90,13 @@ def plot_thresholds(results, problem_name, outdir="plots"):
     # ---- Scatterplot ----
     fig, ax = plt.subplots(figsize=(8, 6))
 
-    xs, ys, labels = [], [], []
-    for tau, (x, y) in sorted(grouped.items()):
+    xs, ys, labels, cols = [], [], [], []
+    for tau in sorted(grouped.keys()):
+        x, y = grouped[tau]
         xs.append(x)
         ys.append(y)
         labels.append(rf"$\tau_{{time}}={tau}$")
+        cols.append(tau_colors.get(tau, "gray"))  # fallback auf grau
 
     # Achsenbereich vorberechnen
     xmin, xmax = min(xs), max(xs)
@@ -107,11 +113,12 @@ def plot_thresholds(results, problem_name, outdir="plots"):
     ax.set_ylim(ymin - 0.05 * y_range, ymax)
 
     # ---- Jitter nach fixierten Achsenlimits anwenden ----
-    xs, ys, duplicates = apply_circular_jitter_scaled(xs, ys, x_range, y_range, jitter_strength=0.02)
+    xs, ys, duplicates = apply_circular_jitter_scaled(
+        xs, ys, x_range, y_range, jitter_strength=0.02
+    )
 
-    colors = palette[:len(xs)]
-
-    for x, y, col, lab in zip(xs, ys, colors, labels):
+    # Punkte einzeichnen mit fester Farbzuordnung
+    for x, y, col, lab in zip(xs, ys, cols, labels):
         ax.scatter(x, y, s=80, c=col, label=lab,
                    edgecolor="black", linewidth=0.6, alpha=0.9)
 
