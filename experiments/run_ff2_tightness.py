@@ -1,5 +1,3 @@
-# Script for experiment 2 (tightness thresholds, parallelisiert)
-
 import os
 import json
 from datetime import datetime
@@ -63,59 +61,63 @@ def run_single(idx, problem, seed, iterations, p_a, time, cap):
 
 
 if __name__ == "__main__":
-    # Ordner für Ergebnisse
+    # Ergebnisordner
     base_dir = os.path.dirname(os.path.abspath(__file__))
     results_dir = os.path.join(base_dir, "results")
     os.makedirs(results_dir, exist_ok=True)
 
-    # Zeitstempel → eindeutiger Run-Ordner
+    # Zeitstempel
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     run_dir = os.path.join(results_dir, f"exp_ff2_{timestamp}")
     os.makedirs(run_dir, exist_ok=True)
 
-    # Konfiguration: Alle Problemdateien in einer flachen Liste
-    all_problem_files = [
-        # r105
-        "r105-0.1_nv25.txt",
-        "r105-0.5_nv25.txt",
-        "r105-1.0_nv25.txt",
-        # r205
-        "r205-0.1_nv25.txt",
-        "r205-0.5_nv25.txt",
-        "r205-1.0_nv25.txt",
-        # c105
-        "c105-0.1_nv25.txt",
-        "c105-0.5_nv25.txt",
-        "c105-1.0_nv25.txt",
-        # c205
-        "c205-0.1_nv25.txt",
-        "c205-0.5_nv25.txt",
-        "c205-1.0_nv25.txt",
-        # rc105
-        "rc105-0.1_nv25.txt",
-        "rc105-0.5_nv25.txt",
-        "rc105-1.0_nv25.txt",
-        # rc205
-        "rc205-0.1_nv25.txt",
-        "rc205-0.5_nv25.txt",
-        "rc205-1.0_nv25.txt",
-    ]
+    # Problemdateien nach Dynamizitätslevel gruppiert
+    problem_files_by_dyn = {
+        "0.1": [
+            "r105-0.1_nv25.txt",
+            "r205-0.1_nv25.txt",
+            "c105-0.1_nv25.txt",
+            "c205-0.1_nv25.txt",
+            "rc105-0.1_nv25.txt",
+            "rc205-0.1_nv25.txt",
+        ],
+        "0.5": [
+            "r105-0.5_nv25.txt",
+            "r205-0.5_nv25.txt",
+            "c105-0.5_nv25.txt",
+            "c205-0.5_nv25.txt",
+            "rc105-0.5_nv25.txt",
+            "rc205-0.5_nv25.txt",
+        ],
+        "1.0": [
+            "r105-1.0_nv25.txt",
+            "r205-1.0_nv25.txt",
+            "c105-1.0_nv25.txt",
+            "c205-1.0_nv25.txt",
+            "rc105-1.0_nv25.txt",
+            "rc205-1.0_nv25.txt",
+        ],
+    }
 
+    # === Auswahl: Welches Dynamizitätslevel laufen lassen? ===
+    chosen_dyn = "0.1"   # <- ändere hier auf "0.5" oder "1.0"
+    all_problem_files = problem_files_by_dyn[chosen_dyn]
+
+    # Fixe Parameter
     seed = 42
     iterations = 2000
     p_a = 0.5
 
     # Parameter sweep
-    time_thresholds = [0.1, 0.2, 0.3, 0.5, 0.75, 1.0]   # 1.0 rausgenommen
+    time_thresholds = [0.1, 0.2, 0.3, 0.5, 0.75, 1.0]   # 1.0 weggelassen
     capacity_thresholds = [0.0]
 
     results_per_problem = {problem: [] for problem in all_problem_files}
 
-    # Tasks vorbereiten mit Index (für deterministische Reihenfolge)
+    # Tasks vorbereiten
     tasks = []
     idx = 0
     for problem in all_problem_files:
-        # normale Kombinationen
         for time, cap in product(time_thresholds, capacity_thresholds):
             tasks.append((idx, problem, seed, iterations, p_a, time, cap))
             idx += 1
@@ -127,7 +129,7 @@ if __name__ == "__main__":
             idx, problem, relevant_result = future.result()
             results_per_problem[problem].append((idx, relevant_result))
 
-    # Ergebnisse pro Problem nach Index sortieren und abspeichern
+    # Ergebnisse pro Problem speichern
     for problem, results in results_per_problem.items():
         results.sort(key=lambda x: x[0])
         ordered_results = [r for _, r in results]

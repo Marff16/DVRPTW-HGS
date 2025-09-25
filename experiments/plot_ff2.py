@@ -3,6 +3,8 @@ import os
 import sys
 import matplotlib.pyplot as plt
 import seaborn as sns
+import numpy as np
+from collections import Counter
 
 # Seaborn Style & Palette
 sns.set_style("whitegrid")
@@ -12,6 +14,7 @@ palette = [
     "#909085",  # UBgrey1
     "#2ca02c",  # Grün
     "#17becf",  # Türkis
+    "#d62728",  # Rot (zusätzlich)
 ]
 sns.set_palette(palette)
 
@@ -21,50 +24,82 @@ def load_results(filepath):
         return json.load(f)
 
 
-def rank_results(results):
-    """Sortiere nach num_vehicles, dann cost."""
-    def safe_val(x):
-        return float("inf") if x is None else x
-    return sorted(
-        results,
-        key=lambda r: (
-            safe_val(r["final_solution"].get("num_vehicles")),
-            safe_val(r["final_solution"].get("cost")),
-        ),
-    )
+def apply_jitter(xs, ys, jitter_strength=0.1):
+    """
+    Falls mehrere Punkte auf denselben Koordinaten liegen:
+    -> verteile sie leicht um das Zentrum herum.
+    """
+    coords = list(zip(xs, ys))
+    counts = Counter(coords)
+
+    xs_j, ys_j = [], []
+    for (x, y) in coords:
+        n = counts[(x, y)]
+        if n > 1:
+            # polarer Versatz für eindeutige Platzierung
+            angle = np.random.uniform(0, 2*np.pi)
+            radius = np.random.uniform(0, jitter_strength)
+            xs_j.append(x + radius * np.cos(angle))
+            ys_j.append(y + radius * np.sin(angle))
+            # Zähler verringern, damit weitere Punkte anders verschoben werden
+            counts[(x, y)] -= 1
+        else:
+            xs_j.append(x)
+            ys_j.append(y)
+    return xs_j, ys_j
 
 
-def plot_top5(results, problem_name, outdir="plots"):
+def plot_thresholds(results, problem_name, outdir="plots"):
     os.makedirs(outdir, exist_ok=True)
 
-    # ---- Top-5 auswählen ----
-    ranked = rank_results(results)
-    top5 = ranked[:5]
+    # Gruppiere Ergebnisse nach time_threshold
+    grouped = {}
+    for r in results:
+        if "final_solution" not in r or r.get("error"):
+            continue
+        tau = r["parameters"]["tightness_threshold"]
+        num_veh = r["final_solution"].get("num_vehicles")
+        cost = r["final_solution"].get("cost")
 
-    # Extrahiere Daten
-    xs = [r["final_solution"]["num_vehicles"] for r in top5]
-    ys = [r["final_solution"]["cost"] for r in top5]
-    delays = [r["final_solution"]["accumulated_delays"] for r in top5]
+        if num_veh is None or cost is None:
+            continue
 
-    # Nur zeitliche Tightness anzeigen
-    labels = [
-        rf"$\tau_{{time}}={r['parameters']['tightness_threshold']}$"
-        for r in top5
-    ]
-    colors = palette[:len(top5)]
+        # bestes Ergebnis pro Schwelle
+        if tau not in grouped:
+            grouped[tau] = (num_veh, cost)
+        else:
+            prev_num_veh, prev_cost = grouped[tau]
+            if (num_veh < prev_num_veh) or (num_veh == prev_num_veh and cost < prev_cost):
+                grouped[tau] = (num_veh, cost)
+
+    if not grouped:
+        print(f"[WARN] No valid results for {problem_name}")
+        return
 
     # ---- Scatterplot ----
     fig, ax = plt.subplots(figsize=(8, 6))
+
+    xs, ys, labels = [], [], []
+    for tau, (x, y) in sorted(grouped.items()):
+        xs.append(x)
+        ys.append(y)
+        labels.append(rf"$\tau_{{time}}={tau}$")
+
+    # Jitter nur falls Überlappung
+    xs, ys = apply_jitter(xs, ys, jitter_strength=0.15)
+
+    colors = palette[:len(xs)]
+
     for x, y, col, lab in zip(xs, ys, colors, labels):
         ax.scatter(x, y, s=150, c=col, label=lab,
                    edgecolor="black", linewidth=0.8, alpha=0.9)
 
     ax.set_xlabel("Number of Vehicles")
     ax.set_ylabel("Solution Cost")
-    ax.set_title(f"{problem_name} – Top {len(top5)} Solutions")
+    ax.set_title(f"{problem_name} – Results by Time Threshold")
     ax.grid(True, alpha=0.3)
 
-    # Achsen-Zoom: enger Bereich um die Top-5 Werte
+    # Achsenbereich automatisch eng setzen
     xmin, xmax = min(xs), max(xs)
     ymin, ymax = min(ys), max(ys)
     ax.set_xlim(xmin - 1, xmax + 1)
@@ -73,29 +108,19 @@ def plot_top5(results, problem_name, outdir="plots"):
     ax.legend(loc="best")
 
     plt.tight_layout()
-    plt.savefig(os.path.join(outdir, f"{problem_name}_top5_scatter.pdf"))
+    outpath = os.path.join(outdir, f"{problem_name}_thresholds_scatter.pdf")
+    plt.savefig(outpath)
     plt.close()
 
-    # ---- Balkendiagramm (Delays) ----
-    fig, ax = plt.subplots(figsize=(8, 6))
-    ax.bar(labels, delays, color=colors, edgecolor="black", alpha=0.9)
-    ax.set_ylabel("Accumulated Delays")
-    ax.set_title(f"{problem_name} – Top {len(top5)} Delays")
-    ax.set_xticklabels(labels, rotation=30, ha="right")
-    plt.tight_layout()
-    plt.savefig(os.path.join(outdir, f"{problem_name}_top5_delays.pdf"))
-    plt.close()
-
-    print(f"[DONE] Plots saved for {problem_name}")
-
+    print(f"[DONE] Plot saved to {outpath}")
 
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        print("Usage: python plot_top5.py <json_file>")
+        print("Usage: python plot_thresholds.py <json_file>")
         sys.exit(1)
 
     filepath = sys.argv[1]
     problem_name = os.path.splitext(os.path.basename(filepath))[0]
     results = load_results(filepath)
-    plot_top5(results, problem_name, outdir="plots")
+    plot_thresholds(results, problem_name, outdir="plots")
