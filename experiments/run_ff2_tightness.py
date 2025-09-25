@@ -108,7 +108,7 @@ if __name__ == "__main__":
     p_a = 0.5
 
     # Parameter sweep
-    time_thresholds = [0.1, 0.2, 0.3, 0.5, 0.75, 1.0]   # 1.0 weggelassen?
+    time_thresholds = [0.1, 0.2, 0.3, 0.5, 0.75, 1.0]
     capacity_thresholds = [0.0]
 
     results_per_problem = {problem: [] for problem in all_problem_files}
