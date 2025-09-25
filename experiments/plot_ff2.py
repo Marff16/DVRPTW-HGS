@@ -30,8 +30,6 @@ def apply_circular_jitter_scaled(xs, ys, x_range, y_range, jitter_strength=0.05)
     damit Kreise trotz unterschiedlicher Achsenskalierung rund erscheinen.
     """
     coords = list(zip(xs, ys))
-    counts = Counter(coords)
-
     xs_j, ys_j = [], []
     duplicates = set()
 
@@ -73,7 +71,7 @@ def plot_thresholds(results, problem_name, outdir="plots"):
         if num_veh is None or cost is None:
             continue
 
-        # bestes Ergebnis pro Schwelle
+        # bestes Ergebnis pro Schwelle speichern
         if tau not in grouped:
             grouped[tau] = (num_veh, cost)
         else:
@@ -94,16 +92,22 @@ def plot_thresholds(results, problem_name, outdir="plots"):
         ys.append(y)
         labels.append(rf"$\tau_{{time}}={tau}$")
 
-    # Achsenbereich automatisch eng setzen, mit Mindestskala
+    # Achsenbereich vorberechnen
     xmin, xmax = min(xs), max(xs)
     ymin, ymax = min(ys), max(ys)
 
     # Mindestbereiche erzwingen
-    x_range = max(5, xmax - xmin)  # mindestens 10 breit
-    y_range = max(5, ymax - ymin)   # mindestens 5 hoch
+    x_range = max(10, xmax - xmin)
+    y_range = max(5, ymax - ymin)
 
-    # ---- Jitter erst nach Skalierung anwenden ----
-    xs, ys, duplicates = apply_circular_jitter_scaled(xs, ys, x_range, y_range, jitter_strength=0.05)
+    # Achsen mit Puffer fixieren (+1/+5)
+    xmax += 1
+    ymax += 5
+    ax.set_xlim(xmin - 0.1 * x_range, xmax)
+    ax.set_ylim(ymin - 0.05 * y_range, ymax)
+
+    # ---- Jitter nach fixierten Achsenlimits anwenden ----
+    xs, ys, duplicates = apply_circular_jitter_scaled(xs, ys, x_range, y_range, jitter_strength=0.02)
 
     colors = palette[:len(xs)]
 
@@ -119,9 +123,6 @@ def plot_thresholds(results, problem_name, outdir="plots"):
     ax.set_ylabel("Solution Cost")
     ax.set_title(f"{problem_name} – Results by Time Threshold")
     ax.grid(True, alpha=0.3)
-
-    ax.set_xlim(xmin - 0.1 * x_range, xmin + 1.1 * x_range)
-    ax.set_ylim(ymin - 0.05 * y_range, ymin + 1.05 * y_range)
 
     ax.legend(loc="best")
 
