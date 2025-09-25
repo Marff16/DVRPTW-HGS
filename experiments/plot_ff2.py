@@ -4,7 +4,7 @@ import sys
 import matplotlib.pyplot as plt
 import seaborn as sns
 import numpy as np
-from collections import Counter
+from collections import Counter, defaultdict
 
 # Seaborn Style & Palette
 sns.set_style("whitegrid")
@@ -24,29 +24,37 @@ def load_results(filepath):
         return json.load(f)
 
 
-def apply_jitter(xs, ys, jitter_strength=0.1):
+def apply_circular_jitter_scaled(xs, ys, x_range, y_range, jitter_strength=0.05):
     """
-    Falls mehrere Punkte auf denselben Koordinaten liegen:
-    -> verteile sie leicht um das Zentrum herum.
+    Wendet kreisförmiges Jitter im normierten Raum an,
+    damit Kreise trotz unterschiedlicher Achsenskalierung rund erscheinen.
     """
     coords = list(zip(xs, ys))
     counts = Counter(coords)
 
     xs_j, ys_j = [], []
-    for (x, y) in coords:
-        n = counts[(x, y)]
-        if n > 1:
-            # polarer Versatz für eindeutige Platzierung
-            angle = np.random.uniform(0, 2*np.pi)
-            radius = np.random.uniform(0, jitter_strength)
-            xs_j.append(x + radius * np.cos(angle))
-            ys_j.append(y + radius * np.sin(angle))
-            # Zähler verringern, damit weitere Punkte anders verschoben werden
-            counts[(x, y)] -= 1
-        else:
+    duplicates = set()
+
+    grouped = defaultdict(list)
+    for i, coord in enumerate(coords):
+        grouped[coord].append(i)
+
+    for (x, y), indices in grouped.items():
+        n = len(indices)
+        if n == 1:
             xs_j.append(x)
             ys_j.append(y)
-    return xs_j, ys_j
+        else:
+            duplicates.add((x, y))
+            angles = np.linspace(0, 2 * np.pi, n, endpoint=False)
+            radius = jitter_strength  # Prozent vom Achsenbereich
+            for angle in angles:
+                dx = radius * x_range * np.cos(angle)
+                dy = radius * y_range * np.sin(angle)
+                xs_j.append(x + dx)
+                ys_j.append(y + dy)
+
+    return xs_j, ys_j, duplicates
 
 
 def plot_thresholds(results, problem_name, outdir="plots"):
@@ -58,6 +66,7 @@ def plot_thresholds(results, problem_name, outdir="plots"):
         if "final_solution" not in r or r.get("error"):
             continue
         tau = r["parameters"]["tightness_threshold"]
+
         num_veh = r["final_solution"].get("num_vehicles")
         cost = r["final_solution"].get("cost")
 
@@ -85,25 +94,34 @@ def plot_thresholds(results, problem_name, outdir="plots"):
         ys.append(y)
         labels.append(rf"$\tau_{{time}}={tau}$")
 
-    # Jitter nur falls Überlappung
-    xs, ys = apply_jitter(xs, ys, jitter_strength=0.15)
+    # Achsenbereich automatisch eng setzen, mit Mindestskala
+    xmin, xmax = min(xs), max(xs)
+    ymin, ymax = min(ys), max(ys)
+
+    # Mindestbereiche erzwingen
+    x_range = max(5, xmax - xmin)  # mindestens 10 breit
+    y_range = max(5, ymax - ymin)   # mindestens 5 hoch
+
+    # ---- Jitter erst nach Skalierung anwenden ----
+    xs, ys, duplicates = apply_circular_jitter_scaled(xs, ys, x_range, y_range, jitter_strength=0.05)
 
     colors = palette[:len(xs)]
 
     for x, y, col, lab in zip(xs, ys, colors, labels):
-        ax.scatter(x, y, s=150, c=col, label=lab,
-                   edgecolor="black", linewidth=0.8, alpha=0.9)
+        ax.scatter(x, y, s=80, c=col, label=lab,
+                   edgecolor="black", linewidth=0.6, alpha=0.9)
+
+    # Markiere Duplikat-Zentren mit schwarzem "x"
+    for (x, y) in duplicates:
+        ax.scatter(x, y, marker="x", c="black", s=100, linewidth=1.2, label=None)
 
     ax.set_xlabel("Number of Vehicles")
     ax.set_ylabel("Solution Cost")
     ax.set_title(f"{problem_name} – Results by Time Threshold")
     ax.grid(True, alpha=0.3)
 
-    # Achsenbereich automatisch eng setzen
-    xmin, xmax = min(xs), max(xs)
-    ymin, ymax = min(ys), max(ys)
-    ax.set_xlim(xmin - 1, xmax + 1)
-    ax.set_ylim(ymin - 0.05 * (ymax - ymin), ymax + 0.05 * (ymax - ymin))
+    ax.set_xlim(xmin - 0.1 * x_range, xmin + 1.1 * x_range)
+    ax.set_ylim(ymin - 0.05 * y_range, ymin + 1.05 * y_range)
 
     ax.legend(loc="best")
 

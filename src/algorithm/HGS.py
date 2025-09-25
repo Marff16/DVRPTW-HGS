@@ -151,9 +151,9 @@ class HGS:
         self.log_exp3 = log_exp3
         self.init_commits = init_commits if init_commits is not None else {}
 
-        self.stopping_criterion = MaxIterations(iterations) if self.log_exp1 or self.log_exp2 else MaxRuntime(t_cpu_time)
+        self.stopping_criterion = MaxIterations(iterations) if self.log_exp1 else MaxRuntime(t_cpu_time)
         if self.prints:
-            print(f"\nUsing stopping criterion MaxIterations of {iterations}\n") if self.log_exp1 or self.log_exp2 else print(f"\nUsing stopping criterion MaxRuntime of {t_cpu_time} seconds\n")
+            print(f"\nUsing stopping criterion MaxIterations of {iterations}\n") if self.log_exp1 else print(f"\nUsing stopping criterion MaxRuntime of {t_cpu_time} seconds\n")
 
         # Logger
         self.solution_log_exp1 = []

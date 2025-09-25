@@ -2,7 +2,6 @@ import os
 import json
 from datetime import datetime
 from itertools import product
-from concurrent.futures import ProcessPoolExecutor, as_completed
 from runner import run_instance   # universeller Runner
 
 
@@ -109,25 +108,18 @@ if __name__ == "__main__":
     p_a = 0.5
 
     # Parameter sweep
-    time_thresholds = [0.1, 0.2, 0.3, 0.5, 0.75, 1.0]   # 1.0 weggelassen
+    time_thresholds = [0.1, 0.2, 0.3, 0.5, 0.75, 1.0]   # 1.0 weggelassen?
     capacity_thresholds = [0.0]
 
     results_per_problem = {problem: [] for problem in all_problem_files}
 
-    # Tasks vorbereiten
-    tasks = []
+    # Seriell ausführen
     idx = 0
     for problem in all_problem_files:
         for time, cap in product(time_thresholds, capacity_thresholds):
-            tasks.append((idx, problem, seed, iterations, p_a, time, cap))
+            idx, prob, relevant_result = run_single(idx, problem, seed, iterations, p_a, time, cap)
+            results_per_problem[prob].append((idx, relevant_result))
             idx += 1
-
-    # Parallel ausführen
-    with ProcessPoolExecutor() as executor:
-        futures = [executor.submit(run_single, *t) for t in tasks]
-        for future in as_completed(futures):
-            idx, problem, relevant_result = future.result()
-            results_per_problem[problem].append((idx, relevant_result))
 
     # Ergebnisse pro Problem speichern
     for problem, results in results_per_problem.items():
