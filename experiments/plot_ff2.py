@@ -84,7 +84,7 @@ def plot_thresholds(results, problem_name, outdir="plots"):
                 grouped[tau] = (num_veh, cost)
 
     if not grouped:
-        print(f"[WARN] No valid results for {problem_name}")
+        print(f"[WARN] Keine gültigen Ergebnisse für {problem_name}")
         return
 
     # ---- Scatterplot ----
@@ -126,9 +126,10 @@ def plot_thresholds(results, problem_name, outdir="plots"):
     for (x, y) in duplicates:
         ax.scatter(x, y, marker="x", c="black", s=100, linewidth=1.2, label=None)
 
-    ax.set_xlabel("Number of Vehicles")
-    ax.set_ylabel("Solution Cost")
-    ax.set_title(f"{problem_name} – Results by Time Threshold")
+    # --- Deutsche Beschriftungen ---
+    ax.set_xlabel("Anzahl Fahrzeuge")
+    ax.set_ylabel("Fahrtkosten")
+    ax.set_title(f"{problem_name} – Ergebnisse nach Zeit-Schwelle")
     ax.grid(True, alpha=0.3)
 
     ax.legend(loc="best")
@@ -138,12 +139,12 @@ def plot_thresholds(results, problem_name, outdir="plots"):
     plt.savefig(outpath)
     plt.close()
 
-    print(f"[DONE] Plot saved to {outpath}")
+    print(f"[DONE] Plot gespeichert unter {outpath}")
 
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        print("Usage: python plot_thresholds.py <json_file>")
+        print("Aufruf: python plot_thresholds.py <json_file>")
         sys.exit(1)
 
     filepath = sys.argv[1]

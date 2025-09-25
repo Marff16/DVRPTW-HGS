@@ -64,14 +64,11 @@ def average_logs(all_results, key):
                     if key == "diversity":
                         vals.append(entry["diversity"])
                     elif key == "dist":
-                        vals.append(entry["amount_feasible"])
+                        vals.append(entry["amount_feasible"] * 100)  # Skaliert auf 0–100 %
         if not vals:
             continue
 
-        if key == "diversity":
-            avg_values.append((it, np.mean(vals)))
-        elif key == "dist":
-            avg_values.append((it, np.mean(vals)))
+        avg_values.append((it, np.mean(vals)))
 
     return avg_values
 
@@ -96,7 +93,7 @@ def average_logs_by_param(all_results, key):
                     if key == "diversity":
                         vals.append(entry["diversity"])
                     elif key == "dist":
-                        vals.append(entry["amount_feasible"])
+                        vals.append(entry["amount_feasible"] * 100)  # Skaliert auf 0–100 %
             if vals:
                 series.append((it, np.mean(vals)))
         grouped[param_key].append(series)
@@ -189,14 +186,12 @@ def plot_grouped_results(all_results, outdir="plots", group_name="Group"):
         ax.set_ylabel(ylabel + (" [%]" if is_percent else ""))
         ax.set_title(title)
 
-        # Y-Achse immer bei 0 starten
         ymin = 0
         ymax = max(values) * 1.1 if values else 0
-        if ymax <= ymin:  # Fallback wenn alle Werte 0
+        if ymax <= ymin:
             ymax = 1
         ax.set_ylim(ymin, ymax)
 
-        # Legendenbox
         if legend_text:
             ax.text(
                 0.75, 1.05, legend_text,
@@ -212,22 +207,22 @@ def plot_grouped_results(all_results, outdir="plots", group_name="Group"):
 
     # --- Balkenplots ---
     plot_bar(
-        avg_vehicles, "Average Δ Vehicles",
-        f"{group_name} - Avg Δ Vehicles (%)",
+        avg_vehicles, "Ø Δ Fahrzeuge",
+        f"{group_name} – Ø Δ Fahrzeuge (%)",
         f"{group_name}_avg_vehicles.pdf",
-        legend_text=f"Ø Initial Vehicles = {mean_nv:.1f}", is_percent=True
+        legend_text=f"Ø Initiale Fahrzeuge = {mean_nv:.1f}", is_percent=True
     )
 
     plot_bar(
-        avg_costs, "Average Δ Costs",
-        f"{group_name} - Avg Δ Costs (%)",
+        avg_costs, "Ø Δ Fahrtkosten",
+        f"{group_name} – Ø Δ Fahrtkosten (%)",
         f"{group_name}_avg_costs.pdf",
-        legend_text=f"Ø Initial Cost = {mean_cost:.1f}", is_percent=True
+        legend_text=f"Ø Initiale Fahrtkosten = {mean_cost:.1f}", is_percent=True
     )
 
     plot_bar(
-        avg_last_imp, "Average Last Improvement Iteration",
-        f"{group_name} - Avg Last Improvement",
+        avg_last_imp, "Ø Letzte Verbesserungs-Iteration",
+        f"{group_name} – Ø Letzte Verbesserung",
         f"{group_name}_avg_last_improvement.pdf"
     )
 
@@ -236,10 +231,10 @@ def plot_grouped_results(all_results, outdir="plots", group_name="Group"):
     if div_vals:
         xs, ys = zip(*div_vals)
         plt.figure()
-        plt.plot(xs, ys, label="Average Diversity (BPD)", color="#004E9F")
-        plt.xlabel("Iterations")
-        plt.ylabel("Diversity (BPD)")
-        plt.title(f"{group_name} - Diversity over Iterations")
+        plt.plot(xs, ys, label="Ø Diversität (BPD)", color="#004E9F")
+        plt.xlabel("Iterationen")
+        plt.ylabel("Diversität (BPD)")
+        plt.title(f"{group_name} – Diversität über Iterationen")
         plt.legend()
         plt.tight_layout()
         plt.savefig(os.path.join(group_dir, f"{group_name}_diversity.pdf"))
@@ -251,10 +246,10 @@ def plot_grouped_results(all_results, outdir="plots", group_name="Group"):
         xs = [v[0] for v in dist_vals]
         feas = [v[1] for v in dist_vals]
         plt.figure()
-        plt.plot(xs, feas, label="Average Feasible Fraction", color="green")
-        plt.xlabel("Iterations")
-        plt.ylabel("Feasible Fraction")
-        plt.title(f"{group_name} - Feasible Fraction over Iterations")
+        plt.plot(xs, feas, label="Ø Anteil zulässiger Lösungen", color="green")
+        plt.xlabel("Iterationen")
+        plt.ylabel("Zulässiger Anteil [%]")
+        plt.title(f"{group_name} – Anteil zulässiger Lösungen über Iterationen")
         plt.legend()
         plt.tight_layout()
         plt.savefig(os.path.join(group_dir, f"{group_name}_feasible.pdf"))
@@ -267,9 +262,9 @@ def plot_grouped_results(all_results, outdir="plots", group_name="Group"):
         for key, series in div_by_param.items():
             xs, ys = zip(*series)
             plt.plot(xs, ys, label=format_param_label(key))
-        plt.xlabel("Iterations")
-        plt.ylabel("Diversity (BPD)")
-        plt.title(f"{group_name} - Diversity per Combination")
+        plt.xlabel("Iterationen")
+        plt.ylabel("Diversität (BPD)")
+        plt.title(f"{group_name} – Diversität je Kombination")
         plt.legend()
         plt.tight_layout()
         plt.savefig(os.path.join(group_dir, f"{group_name}_diversity_per_combo.pdf"))
@@ -282,9 +277,9 @@ def plot_grouped_results(all_results, outdir="plots", group_name="Group"):
         for key, series in dist_by_param.items():
             xs, ys = zip(*series)
             plt.plot(xs, ys, label=format_param_label(key))
-        plt.xlabel("Iterations")
-        plt.ylabel("Feasible Fraction")
-        plt.title(f"{group_name} - Feasible Fraction per Combination")
+        plt.xlabel("Iterationen")
+        plt.ylabel("Zulässiger Anteil [%]")
+        plt.title(f"{group_name} – Anteil zulässiger Lösungen je Kombination")
         plt.legend()
         plt.tight_layout()
         plt.savefig(os.path.join(group_dir, f"{group_name}_feasible_per_combo.pdf"))
@@ -293,7 +288,7 @@ def plot_grouped_results(all_results, outdir="plots", group_name="Group"):
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        print("Usage: python plot_ff1.py <path_to_json>")
+        print("Aufruf: python plot_ff1.py <path_to_json>")
         sys.exit(1)
 
     filepath = sys.argv[1]
