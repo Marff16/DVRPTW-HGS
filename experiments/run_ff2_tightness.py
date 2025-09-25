@@ -3,6 +3,8 @@ import json
 from datetime import datetime
 from itertools import product
 from runner import run_instance   # universeller Runner
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from tqdm import tqdm
 
 
 def export_result_to_json(result):
@@ -111,23 +113,39 @@ if __name__ == "__main__":
     time_thresholds = [0.1, 0.2, 0.3, 0.5, 0.75, 1.0]
     capacity_thresholds = [0.0]
 
+    # Ergebnisse pro Problem vorbereiten
     results_per_problem = {problem: [] for problem in all_problem_files}
 
-    # Seriell ausführen
+    # Tasks vorbereiten
+    tasks = []
     idx = 0
     for problem in all_problem_files:
         for time, cap in product(time_thresholds, capacity_thresholds):
-            idx, prob, relevant_result = run_single(idx, problem, seed, iterations, p_a, time, cap)
-            results_per_problem[prob].append((idx, relevant_result))
+            tasks.append((idx, problem, seed, iterations, p_a, time, cap))
             idx += 1
 
-    # Ergebnisse pro Problem speichern
-    for problem, results in results_per_problem.items():
-        results.sort(key=lambda x: x[0])
-        ordered_results = [r for _, r in results]
+    # Parallel mit max 5 Worker
+    with ProcessPoolExecutor(max_workers=5) as executor:
+        futures = {executor.submit(run_single, *t): t for t in tasks}
+        for future in tqdm(as_completed(futures), total=len(futures), desc="Runs"):
+            idx, problem, relevant_result = future.result()
+            results_per_problem[problem].append((idx, relevant_result))
 
-        problem_name = os.path.splitext(problem)[0]
-        outpath_problem = os.path.join(run_dir, f"{problem_name}.json")
-        with open(outpath_problem, "w", encoding="utf-8") as f:
-            json.dump(ordered_results, f, indent=2, ensure_ascii=False)
-        print(f"[DONE] {len(ordered_results)} results saved to {outpath_problem}")
+            # --- Status-Log ---
+            params = relevant_result["parameters"]
+            final = relevant_result.get("final_solution", {})
+            if "error" in relevant_result:
+                print(f"[FAIL] {problem} | τ_time={params['tightness_threshold']} | ERROR: {relevant_result['error']}")
+            else:
+                print(f"[DONE] {problem} | τ_time={params['tightness_threshold']} "
+                      f"| vehicles={final.get('num_vehicles')} cost={final.get('cost')}")
+
+            # --- sofort speichern ---
+            problem_name = os.path.splitext(problem)[0]
+            outpath_problem = os.path.join(run_dir, f"{problem_name}.json")
+
+            results_per_problem[problem].sort(key=lambda x: x[0])
+            ordered_results = [r for _, r in results_per_problem[problem]]
+
+            with open(outpath_problem, "w", encoding="utf-8") as f:
+                json.dump(ordered_results, f, indent=2, ensure_ascii=False)
