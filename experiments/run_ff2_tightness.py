@@ -101,7 +101,7 @@ if __name__ == "__main__":
     }
 
     # === Auswahl: Welches Dynamizitätslevel laufen lassen? ===
-    chosen_dyn = "0.1"   # <- ändere hier auf "0.5" oder "1.0"
+    chosen_dyn = "1.0"   # <- ändere hier auf "0.5" oder "1.0"
     all_problem_files = problem_files_by_dyn[chosen_dyn]
 
     # Fixe Parameter
